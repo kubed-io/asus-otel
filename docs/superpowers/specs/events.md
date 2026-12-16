@@ -18,9 +18,11 @@ OTLP (CFG-9). Its event name is the log record's `event_name` field, which the S
 since the Events API was removed, not an attribute. Its body is one plain sentence
 describing the change, and it carries MET-2's resource.
 
-**EVT-2.** *(proposed)* Events come from comparing each poll's snapshot with the previous one, for
-the categories both readings hold. The first snapshot after start is the baseline and raises no
-event; a category missing from either snapshot raises none for that comparison.
+**EVT-2.** *(proposed)* Events come from comparing each category's reading in a poll's snapshot
+with that category's last successful reading, however many polls ago it was, so a change made while
+the router was unreachable is reported by the first poll that reads it. A category's first reading
+after start is its baseline and raises no event; a category missing from a snapshot raises none for
+that poll and keeps its last reading.
 
 **EVT-3.** *(proposed)* An event's attributes hold the changed fields under `previous.<field>` and
 `current.<field>`, plus the identifying attributes of the thing that changed, named as in

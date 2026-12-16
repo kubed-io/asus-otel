@@ -50,7 +50,7 @@ and `.github/CODEOWNERS` (every path owned by the maintainer, as in hotline).
 ## CI
 
 **REPO-8.** *(proposed)* The workflows are quick-mcp's set plus hotline's `image.yml`: `pr.yml`,
-`lint.yml`, `test.yml`, `package.yml`, `quality.yml`, `publish.yml`, `renovate.yml`, `image.yml`,
+`lint.yml`, `test.yml`, `package.yml`, `quality.yml`, `publish.yml`, `renovate.yml`, `pr-labels.yml`, `image.yml`,
 and the agent workflows `agent-issue.yml`, `agent-pr.yml` and `agent-review.yml`, which call
 `kubed-io/actions`. There is no `wiki.yml`.
 

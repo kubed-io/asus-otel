@@ -20,8 +20,8 @@ rule that the collector only ever reads. This area covers `kubed.asus_otel.colle
 HTTP session that lives as long as the process. The library logs in again when the router expires
 the session.
 
-**COL-2.** *(proposed)* The collector only reads. It calls `async_connect`, `async_get_data` and
-`async_disconnect`, and nothing else on `AsusRouter`: no action, no setting, no service, no reboot.
+**COL-2.** *(proposed)* The collector only reads. It calls `async_connect`, `async_get_identity`,
+`async_get_data` and `async_disconnect`, and nothing else on `AsusRouter`: no action, no setting, no service, no reboot.
 REPO-17 holds this.
 
 **COL-3.** *(proposed)* The collector coexists with an admin using the router's web interface:
@@ -63,7 +63,7 @@ restarts.
 ## Failures
 
 **COL-9.** *(proposed)* A poll in which the router cannot be reached, or the login fails, sets
-`asus.router.up` to 0 (MET-3) and is counted (MET-21). The process keeps running.
+`asus.router.up` to 0 (MET-5) and is counted (MET-21). The process keeps running.
 
 **COL-10.** *(proposed)* After a refused login, the collector waits before trying again, doubling
 the wait from one interval up to five minutes, and resets it on the next successful login. A
@@ -75,3 +75,9 @@ contains the password, the session token or a request body.
 
 **COL-12.** *(proposed)* `async_disconnect` is called once on shutdown (RUN-6), so the router does
 not keep a dead session until its own timeout.
+
+**COL-14.** *(proposed)* The connection never downgrades. The collector sets AsusRouter's
+`verify_ssl` from `ASUS_OTEL_VERIFY_SSL` (the library's own default is off), turns `strict_ssl` on
+and `allow_fallback` off, and verifies against `ASUS_OTEL_CA_FILE`, when set, through the SSL
+context of the connector it creates. A certificate that fails verification is a failed poll
+(COL-9), never a retry over plain HTTP or without verification.

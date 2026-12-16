@@ -38,6 +38,7 @@ description names the dependency and the condition for lifting the hold.
 | Dependency | Range | For |
 |---|---|---|
 | `asusrouter` | `>=1.21.4,<2` | Reading the router's web API (COL-1) |
+| `aiohttp` | `>=3.14,<4` | The session handed to AsusRouter (COL-13, COL-14) and the health endpoint (RUN-4); it arrives with asusrouter, and is named because the code imports it |
 | `opentelemetry-sdk` | `>=1.46.1,<2` | Meters, the logger provider, resources |
 | `opentelemetry-exporter-otlp-json-http` | `>=0.67b1,<1` | OTLP/JSON over HTTP to the collector (CFG-9) |
 | `pydantic-settings` | `>=2.16,<3` | The settings and their validation (CFG-1) |
