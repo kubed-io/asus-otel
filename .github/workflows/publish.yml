@@ -152,8 +152,8 @@ jobs:
         workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
         service_account: github@${{ vars.GCP_PROJECT }}.iam.gserviceaccount.com
 
-    # github-app = kubed.io app creds (JSON: github_app_client_id /
-    # github_app_private_key) pushed by apps/github/providers/gcp.
+    # github-app = the GitHub App's credentials in GCP Secret Manager (JSON:
+    # github_app_client_id / github_app_private_key).
     - name: Get secrets
       id: secrets
       uses: google-github-actions/get-secretmanager-secrets@v3

@@ -32,6 +32,7 @@ OTLP/JSON. It ships as the multi-architecture image `kubed/asus-otel`; nothing g
 | `docker-compose.yaml` | the image's bake definition (tags, platforms, cache), which CI builds |
 | `pyproject.toml` | the package, its dependencies and extras, pytest and ruff |
 | `renovate.json`, `.hadolint.yaml`, `.dockerignore` | Renovate's rules, hadolint's waivers with reasons, the build context |
+| `AGENTS.md`, `README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `LICENSE`, `.gitignore`, `.gitattributes` | this file, the advertisement, the contributor loop, the release notes, MIT, ignores, the changelog's union merge |
 
 ## Non-negotiables
 

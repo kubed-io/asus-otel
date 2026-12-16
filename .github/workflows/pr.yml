@@ -25,8 +25,8 @@ on:
     # main, and a sub-issue's change into its family's branch (issue-<parent>)
     branches: [main, issue-*]
     # No label events: those are pr-labels.yml's. The merge box reads only the latest run of
-    # each workflow, so a label run here, its checks skipped, hid their passes and left
-    # them Expected for good (kubed-io/quick-mcp#65).
+    # each workflow, so a label run here, its checks skipped, would hide their passes and
+    # leave them Expected for good.
     types: [opened, synchronize, reopened, ready_for_review]
 
 # a push cancels the checks it outdates; a draft's run is apart, so a draft's payload never

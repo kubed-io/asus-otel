@@ -65,10 +65,12 @@ jobs:
     env:
       # true only for a real registry push: merge to main, or a dispatch/publish
       # with push=true. Gates the GCP auth/creds steps and the environment below,
-      # so dry builds never touch GCP or a protected env.
-      PUSH: ${{ (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call') && inputs.push)) && 'true' || 'false' }}
+      # so dry builds never touch GCP or a protected env. A called workflow sees its
+      # caller's event, so publish.yml's call arrives as `push` (a merge's release,
+      # which always pushes) or `workflow_dispatch` (which passes its push input).
+      PUSH: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.push)) && 'true' || 'false' }}
     environment:
-      name: ${{ (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call') && inputs.push)) && 'dockerhub' || '' }}
+      name: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.push)) && 'dockerhub' || '' }}
       url: https://hub.docker.com/r/kubed/asus-otel
     steps:
 
