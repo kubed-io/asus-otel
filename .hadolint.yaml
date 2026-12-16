@@ -1,0 +1,15 @@
+# hadolint configuration — the Dockerfile linter run by lint.yml.
+#
+# lint.yml fails on `warning` and above, so an ignore here is a deliberate
+# decision to accept a rule's risk with its reason documented.
+ignored:
+
+# DL3013 — "pin versions in pip install".
+#
+# The pins live in pyproject.toml, and `builder` installs from a requirement
+# list generated out of it by scripts/requirements.py. The one unpinned install
+# is `--upgrade pip`, which is uninstalled before /opt/venv is copied into the
+# runner stage.
+- DL3013
+
+failure-threshold: warning

@@ -1,0 +1,23 @@
+name: 🧭 Agent · Issue
+
+# The spec agent on an issue: kubed-io/actions' agent-issue.yml says what it does.
+
+on:
+  # n8n sends it (Agent flow · intake)
+  repository_dispatch:
+    # sub-issue-accepted: Dr K ticked a suggested sub-issue
+    types: [agent-issue, sub-issue-accepted]
+
+permissions: {}
+
+jobs:
+  agent:
+    name: Agent
+    uses: kubed-io/actions/.github/workflows/agent-issue.yml@main
+    with:
+      # no wiki: the spec and plans are docs/superpowers/ in this repository
+      wiki: ''
+    secrets: inherit
+    permissions:
+      contents: read
+      issues: write

@@ -1,0 +1,2 @@
+# Reduce needless merge conflicts on CHANGELOG.md
+CHANGELOG.md                merge=union

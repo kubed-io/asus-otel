@@ -1,0 +1,125 @@
+name: 🧹 Lint
+
+# The static gates, kept out of test.yml so a red here names the thing that is wrong
+# instead of burying it in a test run. Three independent jobs, all fast, in parallel:
+#
+#   Ruff              ruff check and ruff format over the whole checkout, tests included
+#   Dependency Audit  pip-audit over the resolved RUNTIME dependency set
+#   Dockerfile Lint   hadolint over the Dockerfile, with .hadolint.yaml
+#
+# The scanners, whose findings go to code scanning, are quality.yml.
+
+on:
+  # pull requests: pr.yml calls this, with every other gate, so one collector sees them all
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call: {}
+
+permissions:
+  contents: read
+
+jobs:
+
+  ruff:
+    name: Ruff
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+
+    - name: Checkout
+      uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+
+    - name: Setup Python
+      uses: actions/setup-python@v7
+      with:
+        python-version: '3.15'
+
+    # ruff reads its config from pyproject.toml and needs nothing else installed.
+    - name: Install Ruff
+      run: pip install ruff
+
+    # No paths: the ruff config covers the whole checkout, so naming directories here
+    # would be a second list to keep in sync with it.
+    - name: Lint
+      run: ruff check --output-format=github .
+
+    - name: Format
+      run: ruff format --check .
+
+  # ---------------------------------------------------------------------------
+  # Known-vulnerability audit of what the image actually installs.
+  # ---------------------------------------------------------------------------
+  deps:
+    name: Dependency Audit
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+
+    - name: Checkout
+      uses: actions/checkout@v7
+      with:
+        # setuptools_scm resolves the version from history at install time.
+        fetch-depth: 0
+        persist-credentials: false
+
+    - name: Setup Python
+      uses: actions/setup-python@v7
+      with:
+        python-version: '3.15'
+        cache: pip
+        cache-dependency-path: pyproject.toml
+
+    # Runtime, with the profiles extra: the image ships it, so pyroscope-io is audited
+    # as a deployment's install. The test extra is deliberately NOT installed here:
+    # ruff and pytest never reach a deployment, and an advisory against a test-only
+    # tool that stops a release is noise, not security.
+    - name: Install Runtime Dependencies
+      run: pip install --editable '.[profiles]'
+
+    # --exclude-editable drops kubed-asus-otel itself: pip-audit would look up this
+    # checkout's dev version on PyPI and fail to resolve it, which reads like a
+    # broken audit rather than an unpublished package.
+    - name: Freeze Runtime Dependencies
+      run: pip freeze --exclude-editable > requirements.txt
+
+    - name: Audit Dependencies
+      uses: pypa/gh-action-pip-audit@v1.1.0
+      with:
+        inputs: requirements.txt
+        summary: true
+
+    - name: Upload Resolved Dependencies
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: requirements-lock
+        path: requirements.txt
+        if-no-files-found: error
+
+  # ---------------------------------------------------------------------------
+  # The image is built only on main and on a release (image.yml), so this is the
+  # Dockerfile's gate on a pull request. Each ignored rule is in .hadolint.yaml
+  # with its reason.
+  # ---------------------------------------------------------------------------
+  docker:
+    name: Dockerfile Lint
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+
+    - name: Checkout
+      uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+
+    - name: Lint Dockerfile
+      uses: hadolint/hadolint-action@v3.5.0
+      with:
+        dockerfile: Dockerfile
+        failure-threshold: warning

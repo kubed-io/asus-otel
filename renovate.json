@@ -1,0 +1,11 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "packageRules": [
+    {
+      "description": "Move every OpenTelemetry package in one update: opentelemetry-exporter-otlp-json-http pins opentelemetry-sdk to its own release, so one moved alone does not resolve (PKG-12).",
+      "matchDatasources": ["pypi"],
+      "matchPackageNames": ["opentelemetry-*"],
+      "groupName": "OpenTelemetry"
+    }
+  ]
+}

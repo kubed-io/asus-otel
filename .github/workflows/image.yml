@@ -1,0 +1,127 @@
+name: 📸 Image Builder
+
+# Context-driven image build, for linux/amd64 and linux/arm64 (docker-compose.yaml's x-bake):
+#   push: main          push :main + :latest
+#   workflow_dispatch   manual build (push toggle)
+#   workflow_call       publish.yml's call, run under publish.yml's own event, with a
+#                       version tag — checks out that tag and pushes :vX.Y.Z,
+#                       the stable release image
+#
+# Deliberately NOT run on pull_request. A two-arch build is most of a pull request's
+# total wait, for a signal that almost never differs from what the merge build gives.
+# The Dockerfile is not unguarded on a PR: lint.yml runs hadolint over it, package.yml
+# builds and installs the wheel the image wraps, and test.yml runs the tests.
+#
+# There is deliberately NO `push: tags` trigger: publish.yml calls this workflow, so
+# the image is on Docker Hub BEFORE the GitHub Release is cut.
+
+on:
+  push:
+    branches: [main]
+    paths:
+    - Dockerfile
+    - docker-compose.yaml
+    - pyproject.toml
+    - .github/workflows/image.yml
+    - kubed/**
+    # Not in the wheel, but the Dockerfile COPYs it: requirements.py decides which
+    # dependencies the venv gets.
+    - scripts/**
+  workflow_dispatch:
+    inputs:
+      push:
+        description: Push to registry
+        type: boolean
+        required: false
+        default: true
+  workflow_call:
+    inputs:
+      tag:
+        description: Git tag to check out and stamp the image with (empty = current ref)
+        type: string
+        required: false
+        default: ''
+      push:
+        description: Push to registry
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+# Serialize image builds on the same branch: a new run waits for any in-flight
+# one instead of racing it (binfmt/buildx cache reservations collide otherwise).
+# cancel-in-progress stays false so queued runs are NOT killed.
+concurrency:
+  group: image-${{ github.ref }}
+
+jobs:
+  image:
+    name: Image
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      # true only for a real registry push: merge to main, or a dispatch/publish
+      # with push=true. Gates the GCP auth/creds steps and the environment below,
+      # so dry builds never touch GCP or a protected env. A called workflow sees its
+      # caller's event, so publish.yml's call arrives as `push` (a merge's release,
+      # which always pushes) or `workflow_dispatch` (which passes its push input).
+      PUSH: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.push)) && 'true' || 'false' }}
+    environment:
+      name: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.push)) && 'dockerhub' || '' }}
+      url: https://hub.docker.com/r/kubed/asus-otel
+    steps:
+
+    - name: Checkout Code
+      uses: actions/checkout@v7
+      with:
+        # publish.yml passes the version tag to lock the build to the released
+        # commit; empty for every other event (checks out the triggering ref).
+        ref: ${{ inputs.tag }}
+        # setuptools_scm derives the version from git history, not just HEAD.
+        fetch-depth: 0
+        persist-credentials: false
+
+    - name: Authenticate to GCP
+      if: env.PUSH == 'true'
+      uses: google-github-actions/auth@v3
+      with:
+        workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+        service_account: github@${{ vars.GCP_PROJECT }}.iam.gserviceaccount.com
+
+    - name: Get Docker Hub Credentials
+      id: secrets
+      if: env.PUSH == 'true'
+      uses: google-github-actions/get-secretmanager-secrets@v3
+      with:
+        secrets: |-
+          dockerhub:${{ vars.GCP_PROJECT }}/dockerhub
+
+    # GIT_TAG is the semantic bake tag: the version publish.yml's call passes as `tag`,
+    # else :latest on any other build.
+    - name: Resolve image tag
+      shell: bash
+      env:
+        CALL_TAG: ${{ inputs.tag }}
+      run: |
+        if [ -n "$CALL_TAG" ]; then
+          echo "GIT_TAG=$CALL_TAG" >> "$GITHUB_ENV"
+        else
+          echo "GIT_TAG=latest" >> "$GITHUB_ENV"
+        fi
+
+    - name: Build and Push
+      uses: kubed-io/actions/build-image@main
+      with:
+        # a release of any of these reinstalls the dependency layer, so a release
+        # inside pyproject.toml's ranges reaches the image without a commit of ours
+        fresh: asusrouter aiohttp opentelemetry-sdk opentelemetry-exporter-otlp-json-http pydantic-settings pyroscope-io
+        push: ${{ env.PUSH }}
+        # Short-circuit before fromJson when not pushing (secrets step skipped →
+        # empty output), so the expression never parses an empty string.
+        username: ${{ env.PUSH == 'true' && fromJson(steps.secrets.outputs.dockerhub).username || '' }}
+        password: ${{ env.PUSH == 'true' && fromJson(steps.secrets.outputs.dockerhub).password || '' }}
+        repository: kubed/asus-otel
