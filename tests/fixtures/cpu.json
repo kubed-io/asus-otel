@@ -1,0 +1,27 @@
+{
+  "total": {
+    "total": 400000.0,
+    "used": 52000.0,
+    "usage": null
+  },
+  "1": {
+    "total": 100000,
+    "used": 14000,
+    "usage": null
+  },
+  "2": {
+    "total": 100000,
+    "used": 12000,
+    "usage": null
+  },
+  "3": {
+    "total": 100000,
+    "used": 13000,
+    "usage": null
+  },
+  "4": {
+    "total": 100000,
+    "used": 13000,
+    "usage": null
+  }
+}

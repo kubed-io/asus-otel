@@ -1,0 +1,35 @@
+{
+  "wlan": {
+    "Wlan.FREQ_2G": {
+      "client_associated": 4,
+      "client_authorized": 4,
+      "client_authenticated": 4
+    },
+    "Wlan.FREQ_5G": {
+      "client_associated": 6,
+      "client_authorized": 6,
+      "client_authenticated": 6
+    }
+  },
+  "connections": {
+    "total": 1800,
+    "active": 240
+  },
+  "memory": {
+    "total": 1048576.0,
+    "free": 524288.0,
+    "buffers": 16384.0,
+    "cache": 131072.0,
+    "swap_1": 0.0,
+    "swap_2": 0.0,
+    "nvram": 81920,
+    "jffs_free": 48.5,
+    "jffs_used": null,
+    "jffs_total": null
+  },
+  "load_avg": {
+    "1": 0.42,
+    "5": 0.38,
+    "15": 0.35
+  }
+}

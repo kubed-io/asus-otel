@@ -23,7 +23,9 @@ OTLP/JSON. It ships as the multi-architecture image `kubed/asus-otel`; nothing g
 | `kubed/asus_otel/__init__.py` | `__version__`, the installed distribution's version |
 | `kubed/asus_otel/main.py` | the `asus-otel` command, `cli()` |
 | `tests/` | pytest, with no network |
+| `tests/fake_router.py`, `tests/fixtures/` | the router seam: a fake `AsusRouter` answering from scrubbed, synthetic fixtures |
 | `scripts/requirements.py` | prints pyproject.toml's requirement list for the image's dependency layer |
+| `scripts/fixtures.py` | records scrubbed fixtures from a router (`record <dir>`), and the JSON form they are stored in |
 | `docs/superpowers/specs/` | the spec, one file per area |
 | `docs/superpowers/plans/` | the dated designs and plans, each with a History header |
 | `.github/workflows/` | CI: `pr.yml` and the checks it calls, the scanners, the image, publishing, the agents |

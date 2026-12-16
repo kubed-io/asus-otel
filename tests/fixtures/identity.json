@@ -1,0 +1,35 @@
+{
+  "$type": "AsusDevice",
+  "serial": "device-1",
+  "mac": "02:00:00:00:00:01",
+  "product_id": "RT-EXAMPLE",
+  "model": "RT-EXAMPLE",
+  "brand": "ASUSTek",
+  "aimesh": false,
+  "firmware": {
+    "$type": "Firmware",
+    "value": "3.0.0.4.388.2419_8"
+  },
+  "merlin": false,
+  "wlan": [
+    "Wlan.FREQ_2G",
+    "Wlan.FREQ_5G"
+  ],
+  "endpoints": {
+    "Endpoint.FIRMWARE": true,
+    "Endpoint.SYSINFO": true,
+    "Endpoint.DSL": false,
+    "EndpointTools.NETWORK": true
+  },
+  "services": [
+    "dhcp",
+    "vpn"
+  ],
+  "aura": false,
+  "aura_zone": 0,
+  "client_list_hook": false,
+  "dsl": false,
+  "led": false,
+  "ookla": false,
+  "vpn_status": true
+}

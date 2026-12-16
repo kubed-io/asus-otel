@@ -1,0 +1,22 @@
+{
+  "1": {
+    "state": "AsusVPNC.DISCONNECTED",
+    "error": "AccessError.NO_ERROR"
+  },
+  "2": {
+    "state": "AsusVPNC.DISCONNECTED",
+    "error": "AccessError.NO_ERROR"
+  },
+  "3": {
+    "state": "AsusVPNC.DISCONNECTED",
+    "error": "AccessError.NO_ERROR"
+  },
+  "4": {
+    "state": "AsusVPNC.DISCONNECTED",
+    "error": "AccessError.NO_ERROR"
+  },
+  "5": {
+    "state": "AsusVPNC.DISCONNECTED",
+    "error": "AccessError.NO_ERROR"
+  }
+}

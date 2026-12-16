@@ -1,0 +1,45 @@
+[
+  {
+    "type": "testStart",
+    "timestamp": "2026-12-01T05:00:00Z"
+  },
+  {
+    "type": "result",
+    "timestamp": "2026-12-01T05:00:30Z",
+    "ping": {
+      "jitter": 0.4,
+      "latency": 9.8,
+      "low": 9.1,
+      "high": 10.6
+    },
+    "download": {
+      "bandwidth": 117000000,
+      "bytes": 1300000000,
+      "elapsed": 11000
+    },
+    "upload": {
+      "bandwidth": 2500000,
+      "bytes": 30000000,
+      "elapsed": 12000
+    },
+    "packetLoss": 0,
+    "isp": "device-31",
+    "interface": {
+      "internalIp": "203.0.113.10",
+      "name": "device-32",
+      "macAddr": "02:00:00:00:00:02",
+      "isVpn": false,
+      "externalIp": "203.0.113.10"
+    },
+    "server": {
+      "id": 1,
+      "host": "speedtest.example.net",
+      "port": 8080,
+      "name": "device-33",
+      "location": "Example City",
+      "country": "Example",
+      "ip": "198.51.100.250"
+    }
+  },
+  {}
+]

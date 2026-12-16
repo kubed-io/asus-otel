@@ -1,0 +1,40 @@
+{
+  "current": {
+    "$type": "Firmware",
+    "value": "3.0.0.4.388.2419_8"
+  },
+  "state": false,
+  "available": null,
+  "state_beta": false,
+  "available_beta": null,
+  "webs": {
+    "update": "WebsUpdate.INACTIVE",
+    "upgrade": "WebsUpgrade.INACTIVE",
+    "available": {
+      "$type": "Firmware",
+      "value": "3.0.0.4.388.2419_8"
+    },
+    "available_beta": null,
+    "required": {
+      "$type": "Firmware",
+      "value": "3.0.0.4.388.2419_8"
+    },
+    "error": "WebsError.NONE",
+    "flag": "WebsFlag.DONT",
+    "level": 0
+  },
+  "cfg": {
+    "check": null,
+    "upgrade": null
+  },
+  "sig": {
+    "update": 0,
+    "upgrade": 0,
+    "version": "2.520",
+    "error": 0,
+    "flag": 0
+  },
+  "hndwr": {
+    "status": 0
+  }
+}

@@ -1,0 +1,74 @@
+{
+  "02:00:00:00:00:11": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.CONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-11",
+      "mac": "02:00:00:00:00:11",
+      "vendor": "Example Vendor"
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.WIRED",
+      "ip_address": "192.0.2.11",
+      "ip_method": "Manual",
+      "internet_state": true,
+      "internet_mode": "InternetMode.ALLOW",
+      "node": "02:00:00:00:00:01",
+      "online": true,
+      "aimesh": false
+    }
+  },
+  "02:00:00:00:00:12": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.CONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-12",
+      "mac": "02:00:00:00:00:12",
+      "vendor": null
+    },
+    "connection": {
+      "$type": "AsusClientConnectionWlan",
+      "type": "ConnectionType.WLAN_5G",
+      "ip_address": "192.0.2.12",
+      "ip_method": "DHCP",
+      "internet_state": true,
+      "internet_mode": "InternetMode.ALLOW",
+      "node": "02:00:00:00:00:01",
+      "online": true,
+      "aimesh": false,
+      "guest": false,
+      "guest_id": 0,
+      "rssi": -52,
+      "since": {
+        "$type": "datetime",
+        "value": "2026-12-01T04:30:00+00:00"
+      },
+      "rx_speed": 866.7,
+      "tx_speed": 780.0
+    }
+  },
+  "02:00:00:00:00:13": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.DISCONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-13",
+      "mac": "02:00:00:00:00:13",
+      "vendor": null
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.DISCONNECTED",
+      "ip_address": "192.0.2.13",
+      "ip_method": "DHCP",
+      "internet_state": null,
+      "internet_mode": "InternetMode.UNKNOWN",
+      "node": null,
+      "online": false,
+      "aimesh": null
+    }
+  }
+}
