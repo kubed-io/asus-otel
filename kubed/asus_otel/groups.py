@@ -6,8 +6,8 @@ from asusrouter import AsusData
 
 GROUPS: Mapping[str, tuple[AsusData, ...]] = {
     "router": (AsusData.FIRMWARE, AsusData.BOOTTIME),
-    # SYSINFO and SPEEDTEST_RESULT read empty on some stock firmware; they stay listed
-    # and the collector marks an unsupported category at start (COL-8).
+    # SYSINFO reads empty on some stock firmware; it stays listed and the collector
+    # retires it at start (COL-8).
     "system": (AsusData.CPU, AsusData.RAM, AsusData.SYSINFO),
     "temperature": (AsusData.TEMPERATURE,),
     "traffic": (AsusData.NETWORK,),
@@ -22,6 +22,7 @@ GROUPS: Mapping[str, tuple[AsusData, ...]] = {
         AsusData.WIREGUARD_SERVER,
         AsusData.VPNC,
     ),
+    # empty until a speed test has run: only "not implemented" retires it (COL-8)
     "speedtest": (AsusData.SPEEDTEST_RESULT,),
 }
 

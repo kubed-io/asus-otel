@@ -12,10 +12,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from http import HTTPStatus
+from pathlib import Path
 from types import MappingProxyType, SimpleNamespace
 from typing import Any, Protocol
 
 import aiohttp
+import asusrouter
 from asusrouter import AsusData, AsusRouter
 from asusrouter.connection_config import ARConnectionConfigKey
 from asusrouter.error import (
@@ -38,7 +40,15 @@ CANCEL_POLL = 0.05
 # the longest wait after refused logins (COL-10)
 MAX_BACKOFF = 300.0
 # how early a timer may wake and still count as on time
-CLOCK_SLACK = 1.0
+CLOCK_SLACK = 0.1
+# the router's own reasons for refusing a login (endpoint/error.py)
+REFUSALS = frozenset(
+    {AccessError.CREDENTIALS, AccessError.TRY_AGAIN, AccessError.CAPTCHA}
+)
+# empty until a speed test has run: only "not implemented" retires it (COL-8)
+MAY_BE_EMPTY = frozenset({AsusData.SPEEDTEST_RESULT})
+# where the library's own coroutines are compiled from
+LIBRARY_DIR = Path(asusrouter.__file__).parent
 
 
 class ReadOutcome(StrEnum):
@@ -168,13 +178,30 @@ def refused(exc: BaseException) -> bool:
     )
 
 
-def _access_code(exc: BaseException) -> str:
-    """The router's reason, a name from the library's fixed list, or ``""``."""
+def _reason(exc: BaseException) -> AccessError | None:
+    """The router's reason for an access error, from the library's fixed list."""
     for current in _chain(exc):
         for arg in current.args:
             if isinstance(arg, AccessError):
-                return f" ({arg.name})"
-    return ""
+                return arg
+    return None
+
+
+def _from_library(future: object) -> bool:
+    """Whether `future` is a task running one of AsusRouter's own coroutines."""
+    get_coro = getattr(future, "get_coro", None)
+    coro = get_coro() if get_coro is not None else None
+    code = getattr(coro, "cr_code", None)
+    filename = getattr(code, "co_filename", None)
+    return isinstance(filename, str) and Path(filename).is_relative_to(LIBRARY_DIR)
+
+
+def _call(what: str, call: Callable[..., None], *args: Any) -> None:
+    """A listener's failure is logged by type and never ends the loop."""
+    try:
+        call(*args)
+    except Exception as exc:  # noqa: BLE001 - one listener does not stop the loop
+        log.error("%s failed: %s", what, type(exc).__name__)
 
 
 async def _until(stop: asyncio.Event, call: Awaitable[Any]) -> bool:
@@ -375,7 +402,8 @@ class Collector:
             return
         if self._observer is not None:
             # one failure, not one per category (MET-21)
-            self._observer.on_login_failed(error_type(self._login_error))
+            kind = error_type(self._login_error)
+            _call("the read observer", self._observer.on_login_failed, kind)
         self._login_failed(self._login_error, started)
 
     def _login_failed(self, exc: BaseException, started: float) -> None:
@@ -386,7 +414,8 @@ class Collector:
             wait = self._settings.interval * 2 ** min(self._refusals - 1, 16)
             self._retry_at = started + min(wait, MAX_BACKOFF)
             streak, level = "refused", logging.ERROR
-            line = f"login refused: {kind}{_access_code(exc)}"
+            reason = _reason(exc)
+            line = f"login refused: {kind}" + (f" ({reason.name})" if reason else "")
         else:
             # unreachable, or a certificate: tried again next interval
             self._retry_at = None
@@ -399,18 +428,25 @@ class Collector:
     async def _read_all(self, readings: dict[AsusData, Any], started: float) -> None:
         for category in [c for c in self._categories if c in self._supported]:
             outcome, reading, exc = await self._read(category)
+            retire = outcome is ReadOutcome.UNSUPPORTED and (
+                isinstance(exc, AsusRouterNotImplementedError)
+                or category not in MAY_BE_EMPTY
+            )
             if outcome is ReadOutcome.OK:
                 readings[category] = reading
-            elif outcome is ReadOutcome.UNSUPPORTED and category in self._unread:
+            elif retire and category in self._unread:
                 self._supported -= {category}
                 log.info(
                     "%s not supported (group %s); not read again",
                     category.value,
                     self._group_of(category),
                 )
-            self._unread.discard(category)
-            if exc is not None and refused(exc):
-                # the library's own re-login was refused: stop before it tries again
+            if outcome is ReadOutcome.OK or retire:
+                # the start probe ends on an answer, not on an error (COL-8)
+                self._unread.discard(category)
+            if exc is not None and refused(exc) and _reason(exc) in REFUSALS:
+                # the library's own re-login was refused: stop before it tries again;
+                # a data endpoint's bare non-200 is that read's failure alone
                 self._logged_in = False
                 self._login_failed(exc, started)
                 return
@@ -435,10 +471,7 @@ class Collector:
         else:
             self._consecutive_failures += 1
         for callback in self._subscribers:
-            try:
-                callback(snapshot)
-            except Exception as exc:  # noqa: BLE001 - one subscriber does not stop the loop
-                log.error("a snapshot subscriber failed: %s", type(exc).__name__)
+            _call("a snapshot subscriber", callback, snapshot)
         return snapshot
 
     async def _read(
@@ -453,8 +486,8 @@ class Collector:
             reading = await self._bounded(
                 lambda: self._router.async_get_data(category, force=True)
             )
-        except AsusRouterNotImplementedError:
-            outcome = ReadOutcome.UNSUPPORTED
+        except AsusRouterNotImplementedError as exc:
+            outcome, error = ReadOutcome.UNSUPPORTED, exc
         except Exception as exc:  # noqa: BLE001 - one category's failure is only its own (COL-6)
             outcome, failure, error = ReadOutcome.ERROR, error_type(exc), exc
         else:
@@ -477,7 +510,8 @@ class Collector:
             # the type only: an exception's text can carry what the router sent (COL-11)
             log.warning("%s read failed: %s", category.value, failure)
         if self._observer is not None:
-            self._observer.on_read(category, outcome, seconds, failure)
+            on_read = self._observer.on_read
+            _call("the read observer", on_read, category, outcome, seconds, failure)
         if outcome is not ReadOutcome.OK:
             return outcome, None, error
         return outcome, copy.deepcopy(reading), None
@@ -530,9 +564,8 @@ class Collector:
         self, loop: asyncio.AbstractEventLoop, context: dict[str, Any]
     ) -> None:
         exc = context.get("exception")
-        network = (AsusRouterError, aiohttp.ClientError, OSError)
-        if "future" in context and isinstance(exc, network):
-            log.debug("a request nobody waited for failed: %s", type(exc).__name__)
+        if exc is not None and _from_library(context.get("future")):
+            log.debug("a library task nobody waited for failed: %s", type(exc).__name__)
         elif self._loop_handler is not None:
             self._loop_handler(loop, context)
         else:

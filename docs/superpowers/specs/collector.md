@@ -56,11 +56,14 @@ under COL-6. The collector reads no private attribute of the library and does no
 **COL-7.** *(proposed)* Each metric group (MET-1) maps to the AsusRouter data categories it reads.
 Only the categories an enabled group needs are read.
 
-**COL-8.** *(proposed)* At start, the collector reads each needed category once. A category the
-model does not support, which AsusRouter reports as not implemented or answers with nothing, is
-logged once at `INFO` with the group it belongs to and is not read again until the process
-restarts. Only a category's first read can retire it: a later empty answer fails that poll's read
-alone.
+**COL-8.** *(proposed)* At start, the collector reads each needed category until it first
+answers: a read that fails or times out is no answer, and the category is tried again next poll. A
+category the model does not support, which AsusRouter reports as not implemented or answers with
+nothing, is logged once at `INFO` with the group it belongs to and is not read again until the
+process restarts. Only that first answer can retire a category: a later empty answer leaves that
+poll's reading out and nothing more. `speedtest_result` is the exception: it is empty until a speed
+test has run, so an empty answer never retires it; it is read every poll and reports nothing while
+empty, and only "not implemented" retires it.
 
 ## Failures
 
