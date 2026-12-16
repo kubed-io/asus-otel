@@ -1,0 +1,119 @@
+"""Settings: CFG-1 to CFG-12, and the metric groups (MET-1)."""
+
+from pathlib import Path
+
+import pytest
+from asusrouter import AsusData
+
+from kubed.asus_otel.config import ConfigError, load_settings
+from kubed.asus_otel.groups import ALL_GROUPS, DEFAULT_GROUPS, GROUPS, categories_for
+
+BASE = {
+    "ASUS_OTEL_HOST": "router.example.com",
+    "ASUS_OTEL_USERNAME": "admin",
+    "ASUS_OTEL_PASSWORD": "hunter2",
+}
+
+
+def env(**extra: str) -> dict[str, str]:
+    return {**BASE, **{f"ASUS_OTEL_{k}": v for k, v in extra.items()}}
+
+
+def test_minimal_environment_loads():
+    s = load_settings(BASE)
+    assert s.interval == 30
+    assert s.timeout == 10
+    assert s.use_ssl is True
+    assert s.verify_ssl is True
+    assert s.categories == DEFAULT_GROUPS
+    assert s.health_port == 8000
+    assert s.router_name == s.host == "router.example.com"
+    assert s.password_value() == "hunter2"
+
+
+def test_name_overrides_the_host_in_telemetry():
+    assert load_settings(env(NAME="lab")).router_name == "lab"
+
+
+def test_password_and_file_are_exclusive(tmp_path: Path):
+    f = tmp_path / "pw"
+    f.write_text("x")
+    both = {**BASE, "ASUS_OTEL_PASSWORD_FILE": str(f)}
+    with pytest.raises(ConfigError, match="ASUS_OTEL_PASSWORD"):
+        load_settings(both)
+    neither = {k: v for k, v in BASE.items() if k != "ASUS_OTEL_PASSWORD"}
+    with pytest.raises(ConfigError, match="ASUS_OTEL_PASSWORD"):
+        load_settings(neither)
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [("s3cret\n", "s3cret"), ("s3cret\r\n", "s3cret"), (" s3cret \n", " s3cret ")],
+)
+def test_password_file_trailing_newline_is_stripped(tmp_path: Path, content, expected):
+    f = tmp_path / "pw"
+    f.write_bytes(content.encode())
+    e = {k: v for k, v in BASE.items() if k != "ASUS_OTEL_PASSWORD"}
+    e["ASUS_OTEL_PASSWORD_FILE"] = str(f)
+    assert load_settings(e).password_value() == expected
+
+
+def test_errors_never_quote_values():
+    with pytest.raises(ConfigError) as err:
+        load_settings(env(INTERVAL="abc"))
+    text = str(err.value)
+    assert "ASUS_OTEL_INTERVAL" in text
+    assert "abc" not in text
+    assert "hunter2" not in text
+
+
+def test_secrets_are_hidden_in_repr():
+    s = load_settings(env(PROFILES="https://user:pw0rd@pyroscope.example.com"))
+    assert "hunter2" not in repr(s)
+    assert "pw0rd" not in repr(s)
+
+
+def test_interval_floor_and_timeout_below_interval():
+    with pytest.raises(ConfigError, match="ASUS_OTEL_INTERVAL"):
+        load_settings(env(INTERVAL="5"))
+    with pytest.raises(ConfigError, match="ASUS_OTEL_TIMEOUT"):
+        load_settings(env(INTERVAL="30", TIMEOUT="30"))
+
+
+def test_categories_parse_a_comma_list():
+    assert load_settings(env(CATEGORIES="wan, ports")).categories == {"wan", "ports"}
+    with pytest.raises(ConfigError, match="bogus"):
+        load_settings(env(CATEGORIES="wan,bogus"))
+
+
+def test_export_interval_defaults_to_interval():
+    assert load_settings(env(INTERVAL="45")).export_interval == 45
+    assert load_settings(env(EXPORT_INTERVAL="12")).export_interval == 12
+
+
+def test_missing_required_names_the_variable():
+    with pytest.raises(ConfigError, match="ASUS_OTEL_HOST"):
+        load_settings({k: v for k, v in BASE.items() if k != "ASUS_OTEL_HOST"})
+
+
+def test_environ_argument_ignores_the_process_environment(monkeypatch):
+    monkeypatch.setenv("ASUS_OTEL_INTERVAL", "99")
+    assert load_settings(BASE).interval == 30
+
+
+def test_groups_cover_met_1():
+    met_1 = "router system temperature traffic wan ports clients client vpn speedtest"
+    assert set(met_1.split()) == ALL_GROUPS
+    assert ALL_GROUPS - {"client"} == DEFAULT_GROUPS
+    assert set(GROUPS) == ALL_GROUPS
+
+
+def test_categories_for_always_includes_router_once_in_order():
+    cats = categories_for(["wan", "clients", "client"])
+    assert cats == (
+        AsusData.FIRMWARE,
+        AsusData.BOOTTIME,
+        AsusData.WAN,
+        AsusData.CLIENTS,
+    )
+    assert categories_for([]) == GROUPS["router"]
