@@ -33,8 +33,9 @@ it keeps app sign-ins, which AsusRouter's are, apart from browser ones.
 ## The poll
 
 **COL-4.** *(proposed)* A poll reads every enabled category (CFG-7) one after another, never in
-parallel, each under `ASUS_OTEL_TIMEOUT`. Polls start every `ASUS_OTEL_INTERVAL` seconds, measured
-from the start of the last; a poll that overruns delays the next rather than overlapping it.
+parallel, each under `ASUS_OTEL_TIMEOUT`, plus a one-second grace for a library call that ignores
+cancellation. Polls start every `ASUS_OTEL_INTERVAL` seconds, measured from the start of the last;
+a poll that overruns, by however long its reads took, delays the next rather than overlapping it.
 
 **COL-5.** *(proposed)* A poll produces a snapshot: the reading of each category that succeeded,
 and the time it was taken. The meters and the event detector read only the latest snapshot; no
@@ -58,7 +59,8 @@ Only the categories an enabled group needs are read.
 **COL-8.** *(proposed)* At start, the collector reads each needed category once. A category the
 model does not support, which AsusRouter reports as not implemented or answers with nothing, is
 logged once at `INFO` with the group it belongs to and is not read again until the process
-restarts.
+restarts. Only a category's first read can retire it: a later empty answer fails that poll's read
+alone.
 
 ## Failures
 
@@ -67,8 +69,15 @@ restarts.
 
 **COL-10.** *(proposed)* After a refused login, the collector waits before trying again, doubling
 the wait from one interval up to five minutes, and resets it on the next successful login. A
-refused login is logged at `ERROR` once per streak, not once per poll. Inside one read, the
-library's own re-login after an expired session is bounded by `ASUS_OTEL_TIMEOUT` (CFG-6).
+refused login is an `AsusRouterAccessError` whose innermost cause is not a certificate error: wrong
+credentials, the router's try-again lockout, a captcha. It is logged at `ERROR` once per streak,
+not once per poll, with the router's reason when it gives one. While it waits, the collector still
+starts a poll every interval (RUN-4), and that poll reports the router down without trying to log
+in. A router that cannot be reached is not a refusal: it is tried again at the next interval and
+logged at `WARNING` once per streak. A certificate that fails (COL-14) is tried again at the next
+interval too, and logged at `ERROR` once per streak. Inside one read, the library's own re-login
+after an expired session is bounded by `ASUS_OTEL_TIMEOUT` (CFG-6); when the router refuses it,
+the poll reads no further category and the collector waits as above.
 
 **COL-11.** *(proposed)* An error's log line names the category and the error's type. It never
 contains the password, the session token or a request body.

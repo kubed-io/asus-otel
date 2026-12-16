@@ -1,0 +1,457 @@
+"""The collector's loop: COL-4, COL-8, COL-10 to COL-12, with time driven by a fake clock."""
+
+from __future__ import annotations
+
+import asyncio
+import gc
+import itertools
+import logging
+from collections.abc import AsyncIterator, Callable, Iterable
+from dataclasses import dataclass, field
+from typing import Any
+
+import pytest
+from asusrouter import AsusData
+from asusrouter.error import (
+    AsusRouterAccessError,
+    AsusRouterConnectionError,
+    AsusRouterNotImplementedError,
+    AsusRouterSSLCertificateError,
+)
+from asusrouter.modules.endpoint.error import AccessError
+
+from kubed.asus_otel.collector import Collector, Snapshot
+from kubed.asus_otel.config import Settings, load_settings
+from tests.fake_router import FakeAsusRouter, Reads, Step, fixtures
+
+PASSWORD = "not-a-real-password"
+SETTINGS = load_settings(
+    {
+        "ASUS_OTEL_HOST": "router.example.com",
+        "ASUS_OTEL_USERNAME": "admin",
+        "ASUS_OTEL_PASSWORD": PASSWORD,
+    }
+)
+LOGGER = "kubed.asus_otel.collector"
+
+
+class Clock:
+    """Monotonic time that moves only when the collector sleeps or a test says so."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+        self.sleeps: list[float] = []
+
+    def __call__(self) -> float:
+        return self.now
+
+    async def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.now += seconds
+        await asyncio.sleep(0)
+
+
+@dataclass
+class Rig:
+    collector: Collector
+    clock: Clock
+    reads: Reads
+    fakes: list[FakeAsusRouter]
+    stop: asyncio.Event = field(default_factory=asyncio.Event)
+    snapshots: list[Snapshot] = field(default_factory=list)
+    starts: list[float] = field(default_factory=list)
+    ends: list[float] = field(default_factory=list)
+    connects: list[float] = field(default_factory=list)
+    returned: dict[AsusData, Any] = field(default_factory=dict)
+
+    @property
+    def fake(self) -> FakeAsusRouter:
+        (fake,) = self.fakes
+        return fake
+
+    def data_calls(self, category: AsusData) -> int:
+        return sum(1 for c in self.fake.calls if c[:2] == ("async_get_data", category))
+
+    async def run(self, until: Callable[[Rig], bool]) -> None:
+        def seen(snapshot: Snapshot) -> None:
+            self.snapshots.append(snapshot)
+            assert self.collector.last_poll_started is not None
+            self.starts.append(self.collector.last_poll_started)
+            self.ends.append(self.clock.now)
+            if until(self):
+                self.stop.set()
+
+        self.collector.subscribe(seen)
+        await asyncio.wait_for(self.collector.run(self.stop), timeout=5)
+
+
+Make = Callable[..., Rig]
+
+
+@pytest.fixture
+async def rig() -> AsyncIterator[Make]:
+    made: list[Rig] = []
+
+    def make(
+        settings: Settings = SETTINGS,
+        script: Iterable[Step] = (),
+        read_cost: Callable[[int], float] = lambda _poll: 0.0,
+    ) -> Rig:
+        """`read_cost(poll)`: seconds poll number `poll` (from 0) spends in its first read."""
+        clock = Clock()
+        reads = Reads()
+        fakes: list[FakeAsusRouter] = []
+
+        def factory(**kwargs: Any) -> FakeAsusRouter:
+            fake = FakeAsusRouter(fixtures(), script=script, **kwargs)
+            fake.on_request = lambda s: (
+                collector.tracker.request_failed()
+                if s is None
+                else collector.tracker.request_ended(s)
+            )
+            connect, read = fake.async_connect, fake.async_get_data
+
+            async def timed_connect() -> bool:
+                made_rig.connects.append(clock.now)
+                return await connect()
+
+            async def timed_read(datatype: AsusData, force: bool = False) -> Any:
+                if datatype is AsusData.FIRMWARE:
+                    clock.now += read_cost(len(made_rig.snapshots))
+                value = await read(datatype, force=force)
+                made_rig.returned[datatype] = value
+                return value
+
+            fake.async_connect = timed_connect  # type: ignore[method-assign]
+            fake.async_get_data = timed_read  # type: ignore[method-assign]
+            fakes.append(fake)
+            return fake
+
+        collector = Collector(
+            settings,
+            router_factory=factory,
+            observer=reads,
+            clock=clock,
+            sleep=clock.sleep,
+        )
+        made_rig = Rig(collector, clock, reads, fakes)
+        made.append(made_rig)
+        return made_rig
+
+    yield make
+    for each in made:
+        await each.collector.close()
+
+
+def gaps(times: list[float]) -> list[float]:
+    return [b - a for a, b in itertools.pairwise(times)]
+
+
+def refused() -> AsusRouterAccessError:
+    return AsusRouterAccessError("Access error", AccessError.CREDENTIALS, {})
+
+
+async def test_polls_start_every_interval_from_the_last_start(rig: Make):
+    r = rig(read_cost=lambda _poll: 5.0)
+    await r.run(until=lambda r: len(r.snapshots) == 4)
+
+    assert gaps(r.starts) == [30.0, 30.0, 30.0]
+    assert r.clock.sleeps == [25.0, 25.0, 25.0]
+    assert all(s.up for s in r.snapshots)
+    assert r.collector.consecutive_failures == 0
+    assert r.collector.last_success == r.snapshots[-1].taken_at
+
+
+async def test_an_overrunning_poll_delays_the_next_without_overlap(rig: Make):
+    r = rig(read_cost=lambda poll: 45.0 if poll == 1 else 0.0)
+    await r.run(until=lambda r: len(r.snapshots) == 4)
+
+    # the second poll ran 45 s: the third starts as it ends, not 30 s after it started
+    assert gaps(r.starts) == [30.0, 45.0, 30.0]
+    assert r.clock.sleeps == [30.0, 30.0]
+    assert all(start >= end for start, end in zip(r.starts[1:], r.ends, strict=False))
+
+
+async def test_unsupported_category_is_logged_once_and_never_read_again(
+    rig: Make, caplog: pytest.LogCaptureFixture
+):
+    caplog.set_level(logging.INFO, LOGGER)
+    r = rig(
+        script=[
+            Step(
+                "async_get_data",
+                AsusData.VPNC,
+                "error",
+                AsusRouterNotImplementedError(),
+            ),
+            # the router answers its first read with nothing (COL-8)
+            Step("async_get_data", AsusData.SYSINFO, "empty"),
+            # a later empty answer is that poll's only: the category stays
+            Step("async_get_data", AsusData.WAN),
+            Step("async_get_data", AsusData.WAN, "empty"),
+        ]
+    )
+    await r.run(until=lambda r: len(r.snapshots) == 3)
+
+    infos = [
+        rec.getMessage()
+        for rec in caplog.records
+        if rec.levelno == logging.INFO and "not supported" in rec.getMessage()
+    ]
+    assert len(infos) == 2
+    (vpnc,) = [m for m in infos if "vpnc" in m]
+    (sysinfo,) = [m for m in infos if "sysinfo" in m]
+    assert "vpn" in vpnc.replace("vpnc", "")
+    assert "system" in sysinfo
+    assert r.data_calls(AsusData.VPNC) == 1
+    assert r.data_calls(AsusData.SYSINFO) == 1
+    assert r.data_calls(AsusData.WAN) == 3
+    assert AsusData.VPNC not in r.collector.supported
+    assert AsusData.SYSINFO not in r.collector.supported
+    assert AsusData.WAN in r.collector.supported
+
+
+async def test_refused_login_backs_off_doubling_to_five_minutes(
+    rig: Make, caplog: pytest.LogCaptureFixture
+):
+    caplog.set_level(logging.DEBUG, LOGGER)
+    r = rig(
+        script=[Step("async_connect", outcome="error", error=refused())] * 7
+        # after a good login, the library's own re-login inside a read is refused
+        + [Step("async_get_data", AsusData.FIRMWARE, "error", refused())]
+    )
+    errors_in_first_streak: list[str] = []
+    refused_poll: list[tuple[Any, ...]] = []
+
+    def until(r: Rig) -> bool:
+        if len(r.connects) == 7 and not errors_in_first_streak:
+            errors_in_first_streak.extend(
+                rec.getMessage()
+                for rec in caplog.records
+                if rec.levelno >= logging.ERROR
+            )
+        if len(r.connects) == 8 and not refused_poll:
+            refused_poll.extend(c for c in r.fake.calls if c[0] == "async_get_data")
+        return len(r.connects) == 9
+
+    await r.run(until=until)
+
+    # waits between login attempts; the eighth logs in, the ninth follows a fresh refusal
+    assert gaps(r.connects) == [30.0, 60.0, 120.0, 240.0, 300.0, 300.0, 300.0, 30.0]
+    assert len(errors_in_first_streak) == 1
+    assert "AsusRouterAccessError" in errors_in_first_streak[0]
+    assert "CREDENTIALS" in errors_in_first_streak[0]
+    assert [rec.levelno for rec in caplog.records].count(logging.ERROR) == 2
+    # the loop keeps starting a poll each interval while it waits (RUN-4)
+    assert set(r.clock.sleeps) == {30.0}
+    assert r.reads.login_failures == ["AsusRouterAccessError"] * 7
+    # the refused read ended that poll's reads before the library could try again
+    assert refused_poll == [("async_get_data", AsusData.FIRMWARE, True)]
+    assert [s.up for s in r.snapshots] == [False] * (len(r.snapshots) - 1) + [True]
+    assert r.collector.consecutive_failures == 0
+    assert r.collector.last_success == r.snapshots[-1].taken_at
+
+
+async def test_certificate_failure_retries_every_interval_with_one_error(
+    rig: Make, caplog: pytest.LogCaptureFixture
+):
+    caplog.set_level(logging.DEBUG, LOGGER)
+    certificate = Step(
+        "async_connect", outcome="error", error=AsusRouterSSLCertificateError()
+    )
+    r = rig(script=[certificate] * 4)
+    await r.run(until=lambda r: len(r.connects) == 5)
+
+    assert gaps(r.connects) == [30.0] * 4
+    errors = [
+        rec.getMessage() for rec in caplog.records if rec.levelno >= logging.ERROR
+    ]
+    assert len(errors) == 1
+    assert "AsusRouterSSLCertificateError" in errors[0]
+    assert r.reads.login_failures == ["AsusRouterSSLCertificateError"] * 4
+
+
+async def test_starts_and_recovers_when_router_is_down_at_start(
+    rig: Make, caplog: pytest.LogCaptureFixture
+):
+    caplog.set_level(logging.DEBUG, LOGGER)
+    down = Step("async_connect", outcome="error", error=AsusRouterConnectionError())
+    r = rig(script=[down, down])
+    failures: list[int] = []
+
+    def until(r: Rig) -> bool:
+        failures.append(r.collector.consecutive_failures)
+        return len(r.snapshots) == 3
+
+    await r.run(until=until)
+
+    assert [s.up for s in r.snapshots] == [False, False, True]
+    assert failures == [1, 2, 0]
+    assert gaps(r.connects) == [30.0, 30.0]  # unreachable is no refusal: no backoff
+    assert r.collector.last_success == r.snapshots[-1].taken_at
+    assert r.reads.login_failures == ["AsusRouterConnectionError"] * 2
+    assert not [rec for rec in caplog.records if rec.levelno >= logging.ERROR]
+    warnings = [rec for rec in caplog.records if rec.levelno == logging.WARNING]
+    assert len(warnings) == 1  # once for the streak
+
+
+async def test_close_disconnects_once(rig: Make):
+    r = rig()
+    await r.run(until=lambda r: len(r.snapshots) == 2)
+    await r.collector.close()
+    await r.collector.close()
+
+    assert r.fake.calls.count(("async_disconnect",)) == 1
+    assert r.fake.calls[-1] == ("async_disconnect",)
+    assert r.fake.init_kwargs["session"].closed
+
+
+async def test_stop_abandons_the_poll_in_progress(
+    rig: Make, caplog: pytest.LogCaptureFixture
+):
+    """RUN-6: a hanging read does not hold shutdown; nothing is left unretrieved."""
+    caplog.set_level(logging.DEBUG, LOGGER)
+    contexts: list[dict[str, Any]] = []
+    loop = asyncio.get_running_loop()
+    previous = loop.get_exception_handler()
+
+    def capture(_loop: asyncio.AbstractEventLoop, context: dict[str, Any]) -> None:
+        contexts.append(context)
+
+    loop.set_exception_handler(capture)
+    try:
+        r = rig(script=[Step("async_get_data", AsusData.WAN, delay=5.0)])
+
+        def reading_wan() -> bool:
+            return bool(r.fakes) and r.returned.get(AsusData.CPU) is not None
+
+        async def stop_soon() -> None:
+            while not reading_wan():
+                await asyncio.sleep(0.001)
+            await asyncio.sleep(0.01)  # into WAN's hang
+            r.stop.set()
+
+        stopper = asyncio.ensure_future(stop_soon())
+        await asyncio.wait_for(r.collector.run(r.stop), timeout=1)
+        await stopper
+        assert r.collector.latest is None  # the poll was abandoned, not finished
+        await r.collector.close()
+        await asyncio.sleep(0.01)
+        gc.collect()
+        await asyncio.sleep(0)
+        assert contexts == []
+        # retrieved by the collector itself, not caught by its handler for the library
+        assert not [rec for rec in caplog.records if "Timeout" in rec.getMessage()]
+    finally:
+        loop.set_exception_handler(previous)
+
+
+async def test_errors_never_carry_secrets(rig: Make, caplog: pytest.LogCaptureFixture):
+    caplog.set_level(logging.DEBUG)
+    leak = f"synthetic failure, password={PASSWORD}"
+    r = rig(
+        script=[
+            Step(
+                "async_connect", outcome="error", error=AsusRouterConnectionError(leak)
+            ),
+            Step("async_connect", outcome="error", error=AsusRouterAccessError(leak)),
+            Step(
+                "async_get_data", AsusData.WAN, "error", AsusRouterConnectionError(leak)
+            ),
+            Step("async_get_data", AsusData.CPU, "error", RuntimeError(leak)),
+        ]
+    )
+    await r.run(until=lambda r: len(r.snapshots) == 3)
+
+    assert r.snapshots[-1].up
+    assert caplog.records
+    for rec in caplog.records:
+        assert PASSWORD not in rec.getMessage()
+        assert rec.exc_info is None
+        assert PASSWORD not in (rec.exc_text or "")
+
+
+async def test_a_lingering_library_task_failure_is_logged_by_type_only(
+    rig: Make, caplog: pytest.LogCaptureFixture
+):
+    """The library's shielded connect fails after we stopped waiting; nobody retrieves it.
+
+    It fails most often as close() shuts the session, so that case is covered too.
+    """
+    caplog.set_level(logging.DEBUG)
+    contexts: list[dict[str, Any]] = []
+    loop = asyncio.get_running_loop()
+    previous = loop.get_exception_handler()
+    loop.set_exception_handler(lambda _loop, context: contexts.append(context))
+    tasks: list[asyncio.Future[None]] = []
+
+    async def lingering(error: Exception) -> None:
+        raise error
+
+    def drop(error: Exception) -> None:
+        """Start a task that fails, then drop it, as the library drops its connect."""
+        tasks.append(asyncio.ensure_future(lingering(error)))
+
+    async def collect() -> None:
+        await asyncio.sleep(0)
+        tasks.clear()
+        gc.collect()
+
+    try:
+        r = rig()
+        await r.run(until=lambda r: len(r.snapshots) == 2)
+        drop(AsusRouterConnectionError("Cannot connect to router.example.com:8443"))
+        await collect()
+        await r.collector.close()
+        drop(AsusRouterConnectionError("Cannot connect to router.example.com:8443"))
+        drop(ValueError("not the library's"))
+        await collect()
+
+        # our own bugs still reach the handler that was there before
+        assert [type(c["exception"]) for c in contexts] == [ValueError]
+        assert not [rec for rec in caplog.records if rec.name == "asyncio"]
+        assert not [
+            rec for rec in caplog.records if "router.example.com" in rec.getMessage()
+        ]
+        debug = [
+            rec.getMessage()
+            for rec in caplog.records
+            if rec.name == LOGGER and rec.levelno == logging.DEBUG
+        ]
+        assert sum("AsusRouterConnectionError" in m for m in debug) == 2
+    finally:
+        loop.set_exception_handler(previous)
+
+
+async def test_snapshot_readings_stay_as_they_were_taken(rig: Make):
+    """Ruling 23: the library edits its previous reading in place; a snapshot must not move."""
+    r = rig()
+    await r.collector.start()
+    first = await r.collector.poll_once()
+
+    raw = r.returned[AsusData.BOOTTIME]
+    raw["uptime"] = -1  # what the library's next BOOTTIME update does to it
+    raw["sentinel"] = {"nested": True}
+    second = await r.collector.poll_once()
+
+    assert first.readings[AsusData.BOOTTIME] == fixtures()[AsusData.BOOTTIME]
+    assert second.readings[AsusData.BOOTTIME] == fixtures()[AsusData.BOOTTIME]
+    # a reading carried in a snapshot is not the object the library keeps editing
+    assert second.readings[AsusData.BOOTTIME] is not r.returned[AsusData.BOOTTIME]
+
+
+async def test_a_failing_subscriber_does_not_stop_the_loop(
+    rig: Make, caplog: pytest.LogCaptureFixture
+):
+    def broken(_snapshot: Snapshot) -> None:
+        raise KeyError(PASSWORD)
+
+    r = rig()
+    r.collector.subscribe(broken)
+    await r.run(until=lambda r: len(r.snapshots) == 2)
+
+    errors = [
+        rec.getMessage() for rec in caplog.records if rec.levelno >= logging.ERROR
+    ]
+    assert len(errors) == 2
+    assert all("KeyError" in m and PASSWORD not in m for m in errors)

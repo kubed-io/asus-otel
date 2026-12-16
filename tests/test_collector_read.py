@@ -21,7 +21,7 @@ from asusrouter.error import (
 from kubed.asus_otel.collector import Collector, ReadOutcome, RequestTracker, ssl_for
 from kubed.asus_otel.config import Settings, load_settings
 from kubed.asus_otel.groups import categories_for
-from tests.fake_router import FakeAsusRouter, Step, fixtures
+from tests.fake_router import FakeAsusRouter, Reads, Step, fixtures
 
 BASE = {
     "ASUS_OTEL_HOST": "router.example.com",
@@ -47,29 +47,6 @@ UErI8YdEwmCfiVT5ov1M
 """
 
 
-class Reads:
-    """A ReadObserver that keeps what it saw."""
-
-    def __init__(self) -> None:
-        self.seen: list[tuple[AsusData, ReadOutcome, float, str | None]] = []
-        self.login_failures: list[str] = []
-
-    def on_read(
-        self,
-        category: AsusData,
-        outcome: ReadOutcome,
-        seconds: float,
-        error_type: str | None,
-    ) -> None:
-        self.seen.append((category, outcome, seconds, error_type))
-
-    def on_login_failed(self, error_type: str) -> None:
-        self.login_failures.append(error_type)
-
-    def outcomes(self) -> dict[AsusData, tuple[ReadOutcome, str | None]]:
-        return {c: (o, e) for c, o, _, e in self.seen}
-
-
 Build = Callable[..., tuple[Collector, list[FakeAsusRouter], Reads]]
 
 
@@ -77,6 +54,7 @@ Build = Callable[..., tuple[Collector, list[FakeAsusRouter], Reads]]
 async def build() -> AsyncIterator[Build]:
     """A Collector over a fake router whose requests reach the collector's tracker."""
     made: list[FakeAsusRouter] = []
+    collectors: list[Collector] = []
 
     def make(
         settings: Settings = SETTINGS, script: Iterable[Step] = ()
@@ -94,11 +72,12 @@ async def build() -> AsyncIterator[Build]:
             return fake
 
         collector = Collector(settings, router_factory=factory, observer=reads)
+        collectors.append(collector)
         return collector, made, reads
 
     yield make
-    for fake in made:
-        await fake.init_kwargs["session"].close()
+    for collector in collectors:
+        await collector.close()
 
 
 def reads_of(fake: FakeAsusRouter) -> list[tuple[Any, ...]]:
@@ -170,6 +149,8 @@ async def test_router_is_given_no_fallback_and_strict_ssl(build: Build):
     config = {k.value: v for k, v in kwargs["connection_config"].items()}
     assert config == {"verify_ssl": True, "strict_ssl": True, "allow_fallback": False}
     assert isinstance(kwargs["session"], aiohttp.ClientSession)
+    # bounds the library's own shielded re-login too (COL-10)
+    assert kwargs["session"].timeout.total == SETTINGS.timeout
     assert kwargs["hostname"] == "router.example.com"
     assert kwargs["use_ssl"] is True
     assert "dumpback" not in kwargs
@@ -288,7 +269,7 @@ async def test_poll_before_start_is_refused(build: Build):
 async def test_an_empty_or_not_implemented_read_is_unsupported_and_missing(
     build: Build,
 ):
-    collector, _, reads = build(
+    collector, made, reads = build(
         script=[
             Step("async_get_data", AsusData.SYSINFO, "empty"),
             Step(
@@ -298,23 +279,22 @@ async def test_an_empty_or_not_implemented_read_is_unsupported_and_missing(
                 error=AsusRouterNotImplementedError(),
             ),
             # an answer from the library with no request, as when it has no endpoint for it
-            Step("async_get_data", AsusData.SYSINFO, "cached"),
+            Step("async_get_data", AsusData.SPEEDTEST_RESULT, "cached"),
         ]
     )
     await collector.start()
-    first = await collector.poll_once()
-    second = await collector.poll_once()
+    made[-1].fixtures[AsusData.SPEEDTEST_RESULT] = {}  # what it holds before any answer
+    snapshot = await collector.poll_once()
 
-    assert AsusData.SYSINFO not in first.readings
-    assert AsusData.VPNC not in first.readings
-    assert AsusData.SYSINFO not in second.readings
+    gone = {AsusData.SYSINFO, AsusData.VPNC, AsusData.SPEEDTEST_RESULT}
+    assert not gone & set(snapshot.readings)
     unsupported = [(c, e) for c, o, _, e in reads.seen if o is ReadOutcome.UNSUPPORTED]
     assert unsupported == [
         (AsusData.SYSINFO, None),
         (AsusData.VPNC, None),
-        (AsusData.SYSINFO, None),
+        (AsusData.SPEEDTEST_RESULT, None),
     ]
-    assert first.up is True
+    assert snapshot.up is True
 
 
 def test_ssl_for_uses_the_ca_file(tmp_path: Path):

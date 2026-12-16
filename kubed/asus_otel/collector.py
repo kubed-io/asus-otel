@@ -1,12 +1,13 @@
-"""Reading the router (COL): one session, reads in turn, a snapshot of what is fresh."""
+"""Reading the router (COL): one session, polls on a schedule, fresh snapshots."""
 
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 import ssl
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -18,19 +19,26 @@ import aiohttp
 from asusrouter import AsusData, AsusRouter
 from asusrouter.connection_config import ARConnectionConfigKey
 from asusrouter.error import (
+    AsusRouterAccessError,
     AsusRouterError,
     AsusRouterNotImplementedError,
+    AsusRouterSSLCertificateError,
     AsusRouterTimeoutError,
 )
+from asusrouter.modules.endpoint.error import AccessError
 
 from kubed.asus_otel.config import Settings
-from kubed.asus_otel.groups import categories_for
+from kubed.asus_otel.groups import GROUPS, categories_for
 
 log = logging.getLogger(__name__)
 
 # how long past ASUS_OTEL_TIMEOUT a call is cancelled before it is left to finish alone
 GRACE = 1.0
 CANCEL_POLL = 0.05
+# the longest wait after refused logins (COL-10)
+MAX_BACKOFF = 300.0
+# how early a timer may wake and still count as on time
+CLOCK_SLACK = 1.0
 
 
 class ReadOutcome(StrEnum):
@@ -53,6 +61,7 @@ class Snapshot:
     taken_at: datetime
     up: bool
     model: str | None
+    # deep copies: the library edits its previous reading in place
     readings: Mapping[AsusData, Any]
 
 
@@ -130,23 +139,59 @@ def ssl_for(settings: Settings) -> ssl.SSLContext | bool:
     return True
 
 
-def error_type(exc: BaseException) -> str:
-    """The innermost AsusRouterError in the chain, the library's own cause (MET-21).
-
-    The chain is walked as a traceback prints it, so a ``raise ... from None`` ends it.
-    """
-    found: BaseException = exc
+def _chain(exc: BaseException) -> Iterator[BaseException]:
+    """`exc` and its causes, as a traceback prints them; ``from None`` ends it."""
     seen: set[int] = set()
     current: BaseException | None = exc
     while current is not None and id(current) not in seen:
         seen.add(id(current))
-        if isinstance(current, AsusRouterError):
-            found = current
+        yield current
         if current.__cause__ is not None:
             current = current.__cause__
         else:
             current = None if current.__suppress_context__ else current.__context__
+
+
+def error_type(exc: BaseException) -> str:
+    """The innermost AsusRouterError in the chain, the library's own cause (MET-21)."""
+    found: BaseException = exc
+    for current in _chain(exc):
+        if isinstance(current, AsusRouterError):
+            found = current
     return type(found).__name__
+
+
+def refused(exc: BaseException) -> bool:
+    """COL-10: the router said no (credentials, lockout, captcha), not a certificate."""
+    return isinstance(exc, AsusRouterAccessError) and error_type(exc) != (
+        AsusRouterSSLCertificateError.__name__
+    )
+
+
+def _access_code(exc: BaseException) -> str:
+    """The router's reason, a name from the library's fixed list, or ``""``."""
+    for current in _chain(exc):
+        for arg in current.args:
+            if isinstance(arg, AccessError):
+                return f" ({arg.name})"
+    return ""
+
+
+async def _until(stop: asyncio.Event, call: Awaitable[Any]) -> bool:
+    """Run `call` unless `stop` is set first; then cancel it. True when it finished."""
+    task = asyncio.ensure_future(call)
+    stopper = asyncio.ensure_future(stop.wait())
+    try:
+        await asyncio.wait({task, stopper}, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        stopper.cancel()
+        if not task.done():
+            task.cancel()
+            await asyncio.wait({task})
+    if task.cancelled():
+        return False
+    task.result()
+    return True
 
 
 def _discard(task: asyncio.Future[Any]) -> None:
@@ -169,13 +214,19 @@ class Collector:
         *,
         router_factory: Callable[..., Any] = AsusRouter,
         observer: ReadObserver | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self._settings = settings
         self._router_factory = router_factory
         self._observer = observer
+        self._clock = clock
+        self._sleep = sleep
         self._tracker = RequestTracker()
         self._categories = categories_for(settings.categories)
         self._supported = frozenset(self._categories)
+        # categories not read yet: a first read with nothing retires one (COL-8)
+        self._unread = set(self._categories)
         self._session: aiohttp.ClientSession | None = None
         self._router: Any = None
         self._logged_in = False
@@ -187,10 +238,40 @@ class Collector:
         # what each category returned last: the library hands back that very object when
         # it answers from its state (COL-13); a fresh update is always a new one
         self._last: dict[AsusData, Any] = {}
+        self._subscribers: list[Callable[[Snapshot], None]] = []
+        self._last_poll_started: float | None = None
+        self._last_success: datetime | None = None
+        self._consecutive_failures = 0
+        # COL-10: refused logins since the last good one, and no attempt before retry_at
+        self._refusals = 0
+        self._retry_at: float | None = None
+        # the kind of login failure being repeated, so each streak logs once
+        self._failing: str | None = None
+        self._loop_handler: Any = None
+        self._closed = False
 
     @property
     def tracker(self) -> RequestTracker:
         return self._tracker
+
+    @property
+    def last_poll_started(self) -> float | None:
+        """When the last poll started, on the collector's clock (monotonic)."""
+        return self._last_poll_started
+
+    @property
+    def last_success(self) -> datetime | None:
+        """When the last poll that read something was taken."""
+        return self._last_success
+
+    @property
+    def consecutive_failures(self) -> int:
+        """Polls in a row that read nothing, the latest included."""
+        return self._consecutive_failures
+
+    def subscribe(self, callback: Callable[[Snapshot], None]) -> None:
+        """Call `callback` with every snapshot, in the poll that took it."""
+        self._subscribers.append(callback)
 
     @property
     def latest(self) -> Snapshot | None:
@@ -203,9 +284,12 @@ class Collector:
     async def start(self) -> None:
         """Open the session, build the router, and try to log in (a poll reports it)."""
         settings = self._settings
+        self._quiet_library()
         self._session = aiohttp.ClientSession(
             connector=aiohttp.TCPConnector(ssl=ssl_for(settings)),
             trace_configs=[self._tracker.trace_config],
+            # also bounds the library's own login, which it shields from our cancel
+            timeout=aiohttp.ClientTimeout(total=settings.timeout),
         )
         self._router = self._router_factory(
             hostname=settings.host,
@@ -242,6 +326,7 @@ class Collector:
                 await asyncio.wait({task}, timeout=CANCEL_POLL)
         except asyncio.CancelledError:
             task.cancel()
+            task.add_done_callback(_discard)
             raise
         # what it raised is ours to report as the timeout, not the library's error
         task.add_done_callback(_discard)
@@ -267,34 +352,103 @@ class Collector:
         """Read each supported category in turn (COL-4) into a new snapshot."""
         if self._router is None:
             raise RuntimeError("start() first")
+        started = self._clock()
+        self._last_poll_started = started
         taken_at = datetime.now(UTC)
-        if not self._logged_in and not self._login_unreported:
-            await self._login()
-        self._login_unreported = False
-        categories = [c for c in self._categories if c in self._supported]
         readings: dict[AsusData, Any] = {}
+        if not self._logged_in and not self._login_unreported:
+            if self._retry_at is not None and self._retry_at - started > CLOCK_SLACK:
+                # backing off after a refusal (COL-10): down, and no attempt
+                return self._publish(taken_at, readings)
+            await self._login()
+        if self._login_unreported:
+            self._login_unreported = False
+            self._report_login(started)
         if self._logged_in:
-            for category in categories:
-                outcome, reading = await self._read(category)
-                if outcome is ReadOutcome.OK:
-                    readings[category] = reading
-        elif self._observer is not None:
+            await self._read_all(readings, started)
+        return self._publish(taken_at, readings)
+
+    def _report_login(self, started: float) -> None:
+        if self._login_error is None:
+            log.info("logged in")
+            self._refusals, self._retry_at, self._failing = 0, None, None
+            return
+        if self._observer is not None:
             # one failure, not one per category (MET-21)
-            assert self._login_error is not None
             self._observer.on_login_failed(error_type(self._login_error))
-        self._latest = Snapshot(
+        self._login_failed(self._login_error, started)
+
+    def _login_failed(self, exc: BaseException, started: float) -> None:
+        """Back off after a refusal (COL-10); log each streak once, by type (COL-11)."""
+        kind = error_type(exc)
+        if refused(exc):
+            self._refusals += 1
+            wait = self._settings.interval * 2 ** min(self._refusals - 1, 16)
+            self._retry_at = started + min(wait, MAX_BACKOFF)
+            streak, level = "refused", logging.ERROR
+            line = f"login refused: {kind}{_access_code(exc)}"
+        else:
+            # unreachable, or a certificate: tried again next interval
+            self._retry_at = None
+            certificate = kind == AsusRouterSSLCertificateError.__name__
+            streak, level = kind, logging.ERROR if certificate else logging.WARNING
+            line = f"login failed: {kind}"
+        log.log(level if streak != self._failing else logging.DEBUG, "%s", line)
+        self._failing = streak
+
+    async def _read_all(self, readings: dict[AsusData, Any], started: float) -> None:
+        for category in [c for c in self._categories if c in self._supported]:
+            outcome, reading, exc = await self._read(category)
+            if outcome is ReadOutcome.OK:
+                readings[category] = reading
+            elif outcome is ReadOutcome.UNSUPPORTED and category in self._unread:
+                self._supported -= {category}
+                log.info(
+                    "%s not supported (group %s); not read again",
+                    category.value,
+                    self._group_of(category),
+                )
+            self._unread.discard(category)
+            if exc is not None and refused(exc):
+                # the library's own re-login was refused: stop before it tries again
+                self._logged_in = False
+                self._login_failed(exc, started)
+                return
+
+    def _group_of(self, category: AsusData) -> str:
+        enabled = {"router", *self._settings.categories}
+        return ", ".join(
+            g for g, cs in GROUPS.items() if g in enabled and category in cs
+        )
+
+    def _publish(self, taken_at: datetime, readings: dict[AsusData, Any]) -> Snapshot:
+        snapshot = Snapshot(
             taken_at=taken_at,
-            up=self._logged_in and bool(readings),
+            up=bool(readings),  # a category read means a login held this poll
             model=self._model,
             readings=MappingProxyType(readings),
         )
-        return self._latest
+        self._latest = snapshot
+        if snapshot.up:
+            self._last_success = taken_at
+            self._consecutive_failures = 0
+        else:
+            self._consecutive_failures += 1
+        for callback in self._subscribers:
+            try:
+                callback(snapshot)
+            except Exception as exc:  # noqa: BLE001 - one subscriber does not stop the loop
+                log.error("a snapshot subscriber failed: %s", type(exc).__name__)
+        return snapshot
 
-    async def _read(self, category: AsusData) -> tuple[ReadOutcome, Any]:
+    async def _read(
+        self, category: AsusData
+    ) -> tuple[ReadOutcome, Any, Exception | None]:
         mark = self._tracker.mark()
-        started = time.monotonic()
+        started = self._clock()
         reading: Any = None
         failure: str | None = None
+        error: Exception | None = None
         try:
             reading = await self._bounded(
                 lambda: self._router.async_get_data(category, force=True)
@@ -302,10 +456,12 @@ class Collector:
         except AsusRouterNotImplementedError:
             outcome = ReadOutcome.UNSUPPORTED
         except Exception as exc:  # noqa: BLE001 - one category's failure is only its own (COL-6)
-            outcome, failure = ReadOutcome.ERROR, error_type(exc)
+            outcome, failure, error = ReadOutcome.ERROR, error_type(exc), exc
         else:
             fresh = self._tracker.fresh_since(mark)
             asked_nothing = self._tracker.mark() == mark
+            # the raw object, not a copy: the library hands back that very one when it
+            # answers from its state
             repeated = reading is not None and reading is self._last.get(category)
             if reading is not None:
                 self._last[category] = reading
@@ -316,10 +472,68 @@ class Collector:
                 outcome, failure = ReadOutcome.ERROR, StaleReadingError.__name__
             else:
                 outcome = ReadOutcome.OK
-        seconds = time.monotonic() - started
+        seconds = self._clock() - started
         if outcome is ReadOutcome.ERROR:
             # the type only: an exception's text can carry what the router sent (COL-11)
             log.warning("%s read failed: %s", category.value, failure)
         if self._observer is not None:
             self._observer.on_read(category, outcome, seconds, failure)
-        return outcome, reading
+        if outcome is not ReadOutcome.OK:
+            return outcome, None, error
+        return outcome, copy.deepcopy(reading), None
+
+    async def run(self, stop: asyncio.Event) -> None:
+        """Poll every interval from the last poll's start (COL-4) until `stop` is set.
+
+        Setting `stop` abandons the poll in progress. A poll that overruns starts the
+        next as it ends; polls never overlap.
+        """
+        if self._router is None and not await _until(stop, self.start()):
+            return
+        while not stop.is_set():
+            if not await _until(stop, self.poll_once()) or stop.is_set():
+                return
+            assert self._last_poll_started is not None
+            wait = self._last_poll_started + self._settings.interval - self._clock()
+            if wait > 0 and not await _until(stop, self._sleep(wait)):
+                return
+
+    async def close(self) -> None:
+        """Log out once (COL-12) and close the session; later calls do nothing."""
+        if self._closed:
+            return
+        self._closed = True
+        try:
+            if self._router is not None:
+                try:
+                    await self._bounded(self._router.async_disconnect)
+                except Exception as exc:  # noqa: BLE001 - shutdown goes on (RUN-6)
+                    log.warning("disconnect failed: %s", error_type(exc))
+        finally:
+            if self._session is not None:
+                await self._session.close()
+
+    def _quiet_library(self) -> None:
+        """Route the library's abandoned failures to one line by type (COL-11).
+
+        AsusRouter shields its connect from our cancel and drops it; when it fails
+        later, asyncio would print its traceback, host and port included. It fails
+        most often as close() shuts the session, and is collected after, so the
+        handler stays for the rest of the loop; anything else goes to the one before.
+        """
+        loop = asyncio.get_running_loop()
+        if loop.get_exception_handler() != self._on_loop_exception:
+            self._loop_handler = loop.get_exception_handler()
+            loop.set_exception_handler(self._on_loop_exception)
+
+    def _on_loop_exception(
+        self, loop: asyncio.AbstractEventLoop, context: dict[str, Any]
+    ) -> None:
+        exc = context.get("exception")
+        network = (AsusRouterError, aiohttp.ClientError, OSError)
+        if "future" in context and isinstance(exc, network):
+            log.debug("a request nobody waited for failed: %s", type(exc).__name__)
+        elif self._loop_handler is not None:
+            self._loop_handler(loop, context)
+        else:
+            loop.default_exception_handler(context)

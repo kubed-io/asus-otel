@@ -24,6 +24,7 @@ from asusrouter.error import (
 )
 from asusrouter.modules.identity import AsusDevice
 
+from kubed.asus_otel.collector import ReadOutcome
 from scripts.fixtures import from_json
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -187,3 +188,26 @@ class FakeAsusRouter:
         if datatype not in self.fixtures:
             raise AssertionError(f"no fixture for {datatype}")
         return self.fixtures[datatype]
+
+
+class Reads:
+    """A ReadObserver that keeps what it saw."""
+
+    def __init__(self) -> None:
+        self.seen: list[tuple[AsusData, ReadOutcome, float, str | None]] = []
+        self.login_failures: list[str] = []
+
+    def on_read(
+        self,
+        category: AsusData,
+        outcome: ReadOutcome,
+        seconds: float,
+        error_type: str | None,
+    ) -> None:
+        self.seen.append((category, outcome, seconds, error_type))
+
+    def on_login_failed(self, error_type: str) -> None:
+        self.login_failures.append(error_type)
+
+    def outcomes(self) -> dict[AsusData, tuple[ReadOutcome, str | None]]:
+        return {c: (o, e) for c, o, _, e in self.seen}
