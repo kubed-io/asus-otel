@@ -4,7 +4,7 @@
     "link": "ConnectionStatus.CONNECTED",
     "ip_address": "203.0.113.10"
   },
-  "0": {
+  "int:0": {
     "auxstate": "ConnectionStatus.DISCONNECTED",
     "primary": true,
     "protocol": "IPAddressType.DHCP",
@@ -34,7 +34,7 @@
     },
     "link": "ConnectionState.CONNECTED"
   },
-  "1": {
+  "int:1": {
     "auxstate": "ConnectionStatus.DISCONNECTED",
     "primary": false,
     "protocol": "IPAddressType.DHCP",

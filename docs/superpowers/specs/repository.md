@@ -85,8 +85,9 @@ behaviour test drives the real poll loop between the two.
 **REPO-15.** *(proposed)* No test reaches a network. A fixture recorded from a real router passes
 through asus-otel's own scrubber before it is committed, which drops the login exchange and
 replaces every MAC address, IP address, hostname, device name, serial number and token with a
-documentation value. A test fails when a committed fixture holds an address outside the
-documentation ranges or a MAC outside the locally administered range.
+documentation value. Unspecified addresses (`0.0.0.0`, `::`) and contiguous netmasks are kept, as
+they cannot identify a host. A test fails when a committed fixture holds any other address outside
+the documentation ranges, or a MAC outside the locally administered range.
 
 **REPO-16.** *(proposed)* `tests/test_packaging.py` fails when `kubed/` gains an `__init__.py` or a
 package under `kubed/asus_otel` is missing from `[tool.setuptools].packages`.

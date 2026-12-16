@@ -5,7 +5,6 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
-from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -27,44 +26,44 @@ from tests.fake_router import FakeAsusRouter, Step, fixtures, identity
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
+# The hygiene check is independent of the scrubber and deliberately broader: it shares
+# none of its patterns, word lists or helpers, so a blind spot there is not one here.
 DOCUMENTATION_NETWORKS = [
     ipaddress.ip_network(n)
     for n in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32")
 ]
-IPV4 = re.compile(r"(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])")
-MAC = re.compile(
-    r"(?<![0-9A-Fa-f:-])[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}(?![0-9A-Fa-f:-])"
+# RFC 2606 and RFC 6761 reserved names.
+RESERVED = ("example.com", "example.net", "example.org", "example", "test", "invalid")
+QUAD = re.compile(r"\d+\.\d+\.\d+\.\d+")
+HEX12 = re.compile(r"[0-9A-Fa-f]{12}")
+MAC_FORMS = re.compile(
+    r"[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}|[0-9A-Fa-f]{4}(?:\.[0-9A-Fa-f]{4}){2}"
 )
-SECRET_KEYS = {"token", "password", "passwd", "psk", "secret", "key", "auth"}
+COLON_RUN = re.compile(r"[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*")
+DOMAIN = re.compile(r"(?:[\w-]+\.)+[a-z]{2,}")
+AT = re.compile(r"([^\s@/:]*)@([^\s@/:]*)")
+URL_HOST = re.compile(r"://(?:[^/@\s]*@)?([^/:\s]*)")
+SECRET_WORDS = {
+    *("auth", "city", "cookie", "country", "email", "key", "location", "login"),
+    *("pass", "passwd", "password", "psk", "pwd", "secret", "specific", "token"),
+    *("url", "user", "username"),
+}
+NAME_WORDS = {"device", "host", "hostname", "isp", "name", "nickname", "node"}
+NAME_WORDS |= {"serial", "ssid"}
+DEVICE = re.compile(r"device-\d+")
 
 
-def _strings(value: Any, key: str = "") -> Iterator[tuple[str, str]]:
-    """Every (key, string) in a JSON tree, dict keys included."""
-    if isinstance(value, dict):
-        for k, v in value.items():
-            yield "", k
-            yield from _strings(v, k)
-    elif isinstance(value, list):
-        for v in value:
-            yield from _strings(v, key)
-    elif isinstance(value, str):
-        yield key, value
-
-
-def _tokens(key: str) -> set[str]:
-    """`private_key` and `privateKey` both name a key."""
-    return set(
-        re.split(r"[^a-z0-9]+", re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", key).lower())
-    )
+def _key_words(key: str) -> set[str]:
+    spaced = "".join(f"_{c}" if c.isupper() else c for c in key)
+    return {w for w in re.split(r"[\W_]+", spaced.lower()) if w}
 
 
 def _neutral(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    """Unspecified addresses and netmasks identify nothing."""
+    """Unspecified addresses and netmasks identify nothing (REPO-15)."""
     if address.is_unspecified:
         return True
     if address.version == 4:
-        bits = int(address)
-        inverted = ~bits & 0xFFFFFFFF
+        inverted = ~int(address) & 0xFFFFFFFF
         return (inverted & (inverted + 1)) == 0
     return False
 
@@ -74,19 +73,90 @@ def _documentation(text: str) -> bool:
     return _neutral(address) or any(address in n for n in DOCUMENTATION_NETWORKS)
 
 
+def _reserved_name(host: str) -> bool:
+    host = host.lower().rstrip(".")
+    return host == "localhost" or any(
+        host == r or host.endswith(f".{r}") for r in RESERVED
+    )
+
+
+def _harmless_host(host: str) -> bool:
+    try:
+        return _documentation(host)
+    except ValueError:
+        return _reserved_name(host) or bool(DEVICE.fullmatch(host))
+
+
+def _text_hits(text: str) -> list[str]:
+    hits = []
+    for m in QUAD.finditer(text):
+        # allowed: part of a longer dotted version, e.g. firmware 3.0.0.4.388_24198
+        if re.match(r"\.\d", text[m.end() :]) or re.search(r"\d\.$", text[: m.start()]):
+            continue
+        octets = [int(o) for o in m[0].split(".")]
+        if max(octets) > 255 or not _documentation(".".join(map(str, octets))):
+            hits.append(m[0])
+    # a MAC in any form, and any 12-hex run, must be the documentation 02:00:00 form:
+    # the locally administered bit alone also marks a phone's real, randomised MAC
+    for m in [*MAC_FORMS.finditer(text), *HEX12.finditer(text)]:
+        if not re.sub(r"[^0-9A-Fa-f]", "", m[0]).startswith("020000"):
+            hits.append(m[0])
+    for run in COLON_RUN.findall(text):
+        # the longest address in the run, from its leftmost possible start
+        spans = (
+            (start, end)
+            for start in [0] + [i + 1 for i, c in enumerate(run) if c == ":"]
+            for end in range(len(run), start, -1)
+        )
+        for start, end in spans:
+            try:
+                address = ipaddress.IPv6Address(run[start:end])
+            except ValueError:
+                continue
+            if not _documentation(str(address)):
+                hits.append(run)
+            break
+    hits += [d for d in DOMAIN.findall(text) if not _reserved_name(d)]
+    hits += [
+        m[0]
+        for m in AT.finditer(text)
+        if m[1] != "redacted" or not _harmless_host(m[2])
+    ]
+    hits += [h for h in URL_HOST.findall(text) if not _harmless_host(h)]
+    return hits
+
+
 def real_values(tree: Any) -> list[str]:
     """What in a JSON tree is not a documentation value (REPO-15)."""
-    found = []
-    for key, text in _strings(tree):
-        try:
-            if not _documentation(text):
-                found.append(text)
-        except ValueError:
-            pass
-        found += [ip for ip in IPV4.findall(text) if not _documentation(ip)]
-        found += [m for m in MAC.findall(text) if not int(m[:2], 16) & 0x02]
-        if _tokens(key) & SECRET_KEYS and text not in ("", "redacted"):
-            found.append(f"{key}={text}")
+    found: list[str] = []
+
+    def walk(value: Any, key: str, secret: bool) -> None:
+        if secret and not (
+            value is None or isinstance(value, bool) or value in ("", "redacted")
+        ):
+            found.append(f"{key}: {value!r}")
+            return
+        if isinstance(value, dict):
+            for k, v in value.items():
+                found.extend(_text_hits(k))
+                walk(v, k, bool(_key_words(k) & SECRET_WORDS))
+        elif isinstance(value, list):
+            for v in value:
+                walk(v, key, secret)
+        elif isinstance(value, str):
+            found.extend(_text_hits(value))
+            if key == "id" and value not in ("", "redacted"):
+                found.append(f"id: {value!r}")
+            if _key_words(key) & NAME_WORDS and not (
+                value in ("", "redacted") or _harmless_host(value)
+            ):
+                try:
+                    ipaddress.ip_interface(value)
+                except ValueError:
+                    if not MAC_FORMS.fullmatch(value):
+                        found.append(f"{key}: {value!r}")
+
+    walk(tree, "", False)
     return found
 
 
@@ -145,6 +215,80 @@ def test_scrub_redacts_secrets_and_finds_embedded_addresses():
     assert out["firmware"] == "3.0.0.4.388_24198"
 
 
+# Each probe is a leak a review found: the scrubbed output must hold none of its raw
+# strings, and the independent hygiene check must find nothing in it.
+PROBES = {
+    "vpn client login": (
+        {"login": "alice", "password": "hunter2"},
+        ["alice", "hunter2"],
+    ),
+    "user words": (
+        {"username": "alice", "user": "bob", "pass": "pw-one", "pwd": "pw-two"},
+        ["alice", "bob", "pw-one", "pw-two"],
+    ),
+    "email key": ({"email": "alice@mail.lan"}, ["alice", "mail.lan"]),
+    "secret under nesting": (
+        {"password": {"value": "hunter2"}, "token": 99887766, "secret": ["s3cr3t"]},
+        ["hunter2", "99887766", "s3cr3t"],
+    ),
+    "location": (
+        {"location": "Springfield", "country": "Freedonia", "city": "Shelbyville"},
+        ["springfield", "freedonia", "shelbyville"],
+    ),
+    "openvpn ccd": (
+        {"specific_clients": "<1>laptop-alice>10.8.0.5>255.255.255.0"},
+        ["laptop-alice", "10.8.0.5"],
+    ),
+    "ookla result id": (
+        {"result": {"id": "123e4567-e89b-12d3-a456-426614174000", "persisted": True}},
+        ["123e4567"],
+    ),
+    "url": ({"note": "see https://nas.lan:8443/x"}, ["nas.lan"]),
+    "url userinfo, one label": (
+        {"note": "https://alice:pw9@nas/admin"},
+        ["alice", "pw9", "//nas/"],
+    ),
+    "email in text": ({"note": "mail alice@mail.lan"}, ["alice", "mail.lan"]),
+    "host:port": ({"note": "nas.lan:8080"}, ["nas.lan"]),
+    "trailing dot": ({"note": "gateway 10.0.0.1."}, ["10.0.0.1"]),
+    "ipv6 after word:": ({"note": "dns:fe80::1"}, ["fe80"]),
+    "leading zeros": ({"note": "010.000.000.001"}, ["010.000"]),
+    "not an address": ({"note": "300.1.1.1"}, ["300.1.1.1"]),
+    "bare mac": ({"mac": "A45E60112233", "A45E60112234": 1}, ["a45e6011223"]),
+    "dotted mac": ({"mac": "a45e.6011.2233"}, ["a45e"]),
+    "mac after letters": ({"note": "macA4:5E:60:11:22:33"}, ["a4:5e"]),
+    "one-label hosts": (
+        {"device": "nas", "hostname": "printer", "host": "gw"},
+        ['"nas"', "printer", '"gw"'],
+    ),
+    "dict of names": (
+        {"hostnames": {"laptop-alice": "10.0.0.5"}},
+        ["laptop-alice", "10.0.0.5"],
+    ),
+    "dict keyed by its name": (
+        {"x": {"laptop-alice": {"name": "laptop-alice"}}},
+        ["laptop-alice"],
+    ),
+}
+
+
+@pytest.mark.parametrize("probe", PROBES)
+def test_scrub_leaves_no_probe_behind(probe: str):
+    raw, leaks = PROBES[probe]
+    out = Scrubber().scrub(raw)
+    text = json.dumps(out).lower()
+    assert [leak for leak in leaks if leak in text] == [], text
+    assert real_values(out) == [], text
+    assert real_values(raw) != [], "the hygiene check must see the raw leak too"
+
+
+def test_scrub_raises_when_the_documentation_pool_runs_out():
+    scrubber = Scrubber()
+    with pytest.raises(FixtureError, match="pool exhausted"):
+        for n in range(3 * 254 + 1):
+            scrubber.scrub(f"10.0.{n // 256}.{n % 256}")
+
+
 # --- the committed fixtures --------------------------------------------------------
 
 
@@ -179,10 +323,18 @@ def test_fixtures_load_as_the_library_types():
 
 def test_the_stored_form_refuses_what_would_not_read_back():
     """A value the fake could not rebuild fails to record; the message never quotes it."""
-    for value in (object(), {"42": 1}, "PortType.WAN", {True: 1}):
+    for value in (object(), {"int:42": 1}, "PortType.WAN", {True: 1}):
         with pytest.raises(FixtureError) as caught:
             to_json(value)
         assert "42" not in str(caught.value) and "WAN" not in str(caught.value)
+
+
+def test_the_stored_form_keeps_integer_and_digit_string_keys_apart():
+    """A real reading holds both: `1` and `"1"` must each read back as themselves."""
+    value = {1: "a", "1": "b", "ports": {0: {"00": None, "0": []}}}
+    stored = to_json(value)
+    assert from_json(json.loads(json.dumps(stored))) == value
+    assert to_json(from_json(stored)) == stored
 
 
 # --- the fake router (REPO-17) -----------------------------------------------------

@@ -1,6 +1,6 @@
 {
   "PortType.WAN": {
-    "0": {
+    "int:0": {
       "state": true,
       "id": 0,
       "capabilities": [
@@ -12,7 +12,7 @@
     }
   },
   "PortType.LAN": {
-    "1": {
+    "int:1": {
       "state": true,
       "id": 1,
       "capabilities": [
@@ -21,7 +21,7 @@
       "link_rate": "PortSpeed.LINK_1000",
       "max_rate": "PortSpeed.LINK_1000"
     },
-    "2": {
+    "int:2": {
       "state": true,
       "id": 2,
       "capabilities": [
@@ -30,7 +30,7 @@
       "link_rate": "PortSpeed.LINK_100",
       "max_rate": "PortSpeed.LINK_1000"
     },
-    "3": {
+    "int:3": {
       "state": false,
       "id": 3,
       "capabilities": [
@@ -39,7 +39,7 @@
       "link_rate": "PortSpeed.LINK_DOWN",
       "max_rate": "PortSpeed.LINK_1000"
     },
-    "4": {
+    "int:4": {
       "state": false,
       "id": 4,
       "capabilities": [
@@ -51,7 +51,7 @@
     }
   },
   "PortType.USB": {
-    "1": {
+    "int:1": {
       "state": false,
       "id": 1,
       "capabilities": [

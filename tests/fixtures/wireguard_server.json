@@ -1,5 +1,5 @@
 {
-  "1": {
+  "int:1": {
     "state": "AsusWireGuardServer.ON",
     "lan_access": true,
     "address": "198.51.100.129/27",
@@ -11,7 +11,7 @@
     "private_key": "redacted",
     "public_key": "redacted",
     "clients": {
-      "1": {
+      "int:1": {
         "enabled": true,
         "name": "device-21",
         "address": "198.51.100.130/32",
@@ -24,7 +24,7 @@
         ],
         "state": "ConnectionState.CONNECTED"
       },
-      "2": {
+      "int:2": {
         "enabled": true,
         "name": "device-22",
         "address": "198.51.100.131/32",

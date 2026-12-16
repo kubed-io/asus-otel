@@ -1,21 +1,21 @@
 {
-  "1": {
+  "int:1": {
     "state": "AsusVPNC.DISCONNECTED",
     "error": "AccessError.NO_ERROR"
   },
-  "2": {
+  "int:2": {
     "state": "AsusVPNC.DISCONNECTED",
     "error": "AccessError.NO_ERROR"
   },
-  "3": {
+  "int:3": {
     "state": "AsusVPNC.DISCONNECTED",
     "error": "AccessError.NO_ERROR"
   },
-  "4": {
+  "int:4": {
     "state": "AsusVPNC.DISCONNECTED",
     "error": "AccessError.NO_ERROR"
   },
-  "5": {
+  "int:5": {
     "state": "AsusVPNC.DISCONNECTED",
     "error": "AccessError.NO_ERROR"
   }
