@@ -1,0 +1,77 @@
+# Collector
+
+Reading the router: one session, a poll loop, the data categories, what a failure does, and the
+rule that the collector only ever reads. This area covers `kubed.asus_otel.collector`.
+
+## Use cases
+
+- Every 30 seconds the collector reads the router's state, and the meters report the latest
+  reading.
+- The router reboots. Polls fail while it is down, the up gauge drops to 0, and the first poll
+  after it returns logs in again and carries on.
+- A model lacks a category (no DSL, no AiMesh). The collector says so once at start and never asks
+  again.
+- Someone mistypes the password. The collector backs off instead of tripping the router's login
+  lockout.
+
+## The router
+
+**COL-1.** *(proposed)* One process reads one router, through one `asusrouter.AsusRouter` and one
+HTTP session that lives as long as the process. The library logs in again when the router expires
+the session.
+
+**COL-2.** *(proposed)* The collector only reads. It calls `async_connect`, `async_get_data` and
+`async_disconnect`, and nothing else on `AsusRouter`: no action, no setting, no service, no reboot.
+REPO-17 holds this.
+
+**COL-3.** *(proposed)* The collector coexists with an admin using the router's web interface:
+while it runs, an admin can still sign in, and an admin signing in never stops it for more than one
+poll. *(Unverified on stock firmware; the first live check settles it.)* Stock firmware refuses a
+second browser sign-in rather than ending the first (error 9, "another user is logged in"), but
+it keeps app sign-ins, which AsusRouter's are, apart from browser ones.
+
+## The poll
+
+**COL-4.** *(proposed)* A poll reads every enabled category (CFG-7) one after another, never in
+parallel, each under `ASUS_OTEL_TIMEOUT`. Polls start every `ASUS_OTEL_INTERVAL` seconds, measured
+from the start of the last; a poll that overruns delays the next rather than overlapping it.
+
+**COL-5.** *(proposed)* A poll produces a snapshot: the reading of each category that succeeded,
+and the time it was taken. The meters and the event detector read only the latest snapshot; no
+meter callback ever calls the router.
+
+**COL-6.** *(proposed)* A category that fails keeps its previous reading out of the snapshot: its
+instruments report nothing for that poll rather than a stale value. The other categories are
+unaffected.
+
+**COL-13.** *(proposed)* A read counts as fresh only when the collector can tell the router
+answered it this poll: through the data state's freshness where AsusRouter offers one, and
+otherwise through the request outcomes observed on the aiohttp session the collector creates and
+hands to `AsusRouter`. A reading the library returned from its cache after an error is a failure
+under COL-6. The collector reads no private attribute of the library and does not subclass it.
+
+## Categories
+
+**COL-7.** *(proposed)* Each metric group (MET-1) maps to the AsusRouter data categories it reads.
+Only the categories an enabled group needs are read.
+
+**COL-8.** *(proposed)* At start, the collector reads each needed category once. A category the
+model does not support, which AsusRouter reports as not implemented or answers with nothing, is
+logged once at `INFO` with the group it belongs to and is not read again until the process
+restarts.
+
+## Failures
+
+**COL-9.** *(proposed)* A poll in which the router cannot be reached, or the login fails, sets
+`asus.router.up` to 0 (MET-3) and is counted (MET-21). The process keeps running.
+
+**COL-10.** *(proposed)* After a refused login, the collector waits before trying again, doubling
+the wait from one interval up to five minutes, and resets it on the next successful login. A
+refused login is logged at `ERROR` once per streak, not once per poll. Inside one read, the
+library's own re-login after an expired session is bounded by `ASUS_OTEL_TIMEOUT` (CFG-6).
+
+**COL-11.** *(proposed)* An error's log line names the category and the error's type. It never
+contains the password, the session token or a request body.
+
+**COL-12.** *(proposed)* `async_disconnect` is called once on shutdown (RUN-6), so the router does
+not keep a dead session until its own timeout.

@@ -1,0 +1,107 @@
+# Metrics
+
+Every instrument: its name, kind, unit and attributes, the group that enables it, and the
+resource it is reported under. This area covers `kubed.asus_otel.metrics`.
+
+## Use cases
+
+- A dashboard shows WAN state, the public IP, throughput, CPU, memory and temperatures beside the
+  rest of the cluster.
+- An alert fires when the public IP leaves the range the primary ISP assigns, which is a WAN
+  failover.
+- An alert fires when a port's link rate drops from 1 Gbit/s to 100 Mbit/s.
+
+## Shape
+
+**MET-1.** *(proposed)* Instruments come in groups, and a group is collected only when it is
+enabled (CFG-7). The groups are `router`, `system`, `temperature`, `traffic`, `wan`, `ports`,
+`clients`, `client`, `vpn` and `speedtest`. The `router` group is always on.
+
+**MET-2.** *(proposed)* Everything is reported under one resource: `service.name` (default
+`asus-otel`), `service.version`, `service.instance.id`, and `host.name` set to
+`ASUS_OTEL_NAME` (CFG-3), plus whatever `OTEL_RESOURCE_ATTRIBUTES` adds.
+
+**MET-3.** *(proposed)* A name follows the OpenTelemetry semantic conventions where they define the
+measurement (`system.*`, `hw.*`), using the convention's units and attribute names; everything else
+is under `asus.`. The builder checks each `system.*` and `hw.*` name against the semantic
+conventions release the SDK pins, and moves a name the conventions do not define to `asus.`.
+Prometheus, receiving OTLP, renames them (`asus.wan.connected` becomes `asus_wan_connected`, a unit
+adds a suffix); the README shows the Prometheus names a dashboard queries.
+
+**MET-4.** *(proposed)* Gauges are observable instruments whose callbacks read the latest snapshot
+(COL-5). Byte totals the router counts are observable counters, cumulative, as the router reports
+them. A value the snapshot lacks is not observed (COL-6).
+
+## The instruments
+
+**MET-5.** *(proposed)* The `router` group:
+
+| Name | Kind | Unit | Attributes | From |
+|---|---|---|---|---|
+| `asus.router.up` | gauge | 1 | | 1 when the last poll logged in and read at least one category, else 0 |
+| `asus.router.info` | gauge, always 1 | 1 | `asus.router.model`, `asus.firmware.version` | identity, firmware |
+| `asus.firmware.update_available` | gauge | 1 | `asus.firmware.version` (the available one) | firmware |
+| `system.uptime` | gauge | s | | boot time |
+
+**MET-6.** *(proposed)* The `system` group:
+
+| Name | Kind | Unit | Attributes | From |
+|---|---|---|---|---|
+| `system.cpu.utilization` | gauge | 1 | `cpu.logical_number` | cpu |
+| `system.memory.usage` | gauge | By | `system.memory.state` (`used`, `free`, `cached`, `buffers`) | ram |
+| `system.memory.limit` | gauge | By | | ram |
+| `asus.system.load_average` | gauge | 1 | `asus.period` (`1m`, `5m`, `15m`) | sysinfo |
+| `asus.system.connections` | gauge | {connection} | `asus.state` (`active`, `total`) | sysinfo |
+| `asus.storage.usage` | gauge | By | `asus.storage` (`jffs`, `nvram`), `asus.state` (`used`, `free`) | sysinfo |
+
+**MET-7.** *(proposed)* The `temperature` group: `hw.temperature`, a gauge in `Cel`, with `hw.id`
+naming the sensor: `cpu`, `radio_2ghz`, `radio_5ghz`, `radio_5ghz2`, `radio_6ghz`, whichever the
+model reports.
+
+**MET-8.** *(proposed)* The `traffic` group: `system.network.io`, an observable counter in `By`,
+with `network.interface.name` (the router's own interface names, such as `wan`, `wired`,
+`wireless_2ghz`) and `network.io.direction` (`receive`, `transmit`).
+
+**MET-9.** *(proposed)* The `wan` group, per WAN unit (`asus.wan.unit`, `0` for the primary):
+
+| Name | Kind | Unit | Attributes |
+|---|---|---|---|
+| `asus.wan.connected` | gauge | 1 | `asus.wan.unit` |
+| `asus.wan.info` | gauge, always 1 | 1 | `asus.wan.unit`, `asus.wan.ip`, `asus.wan.real_ip`, `asus.wan.gateway`, `asus.wan.protocol` |
+
+`asus.wan.ip` is the address the router's WAN holds; behind an upstream failover modem that passes
+the active uplink's address through, it changes on a failover. `asus.wan.real_ip` is the router's
+own view of the public address the internet sees, which differs from `asus.wan.ip` behind another
+NAT.
+
+**MET-10.** *(proposed)* The `ports` group, per physical port (`asus.port.id`, `asus.port.role`
+`wan` or `lan`):
+
+| Name | Kind | Unit |
+|---|---|---|
+| `asus.port.up` | gauge | 1 |
+| `asus.port.link_rate` | gauge | bit/s |
+
+**MET-11.** *(proposed)* The `clients` group: `asus.clients.connected`, a gauge in `{client}`, with
+`asus.connection.type` (`wired`, `wifi_2ghz`, `wifi_5ghz`, `wifi_5ghz2`, `wifi_6ghz`) and
+`asus.guest` (`true`, `false`).
+
+**MET-12.** *(proposed)* The `client` group, off by default because it is one series per device:
+`asus.client.online` (gauge) and `asus.client.rssi` (gauge, `dBm`, wireless clients only), each with
+`asus.client.mac`, `asus.client.name` and `asus.connection.type`.
+
+**MET-13.** *(proposed)* The `vpn` group: `asus.vpn.up`, a gauge, with `asus.vpn.type`
+(`openvpn_client`, `openvpn_server`, `wireguard_client`, `wireguard_server`, `vpnc`) and
+`asus.vpn.unit`, for each configured unit.
+
+**MET-14.** *(proposed)* The `speedtest` group reads the router's last stored Ookla result and never
+starts a test: `asus.speedtest.download` and `asus.speedtest.upload` (gauges, `bit/s`),
+`asus.speedtest.latency` (gauge, `s`), and `asus.speedtest.timestamp` (gauge, `s` since the epoch).
+
+## The collector's own instruments
+
+**MET-20.** *(proposed)* `asus.poll.duration`, a histogram in `s`, records each category's read,
+with `asus.category` and `asus.outcome` (`ok`, `error`, `unsupported`).
+
+**MET-21.** *(proposed)* `asus.poll.errors`, a counter in `{error}`, counts failed reads, with
+`asus.category` and `error.type` (the exception's class name).

@@ -1,0 +1,76 @@
+# Config
+
+Every setting the process reads, where it reads it from, and its default. This area covers the
+settings model in `kubed.asus_otel.config`.
+
+## Use cases
+
+- A Kubernetes Deployment sets the router's address in its environment and mounts the password from
+  a Secret as a file.
+- Someone running it by hand exports three variables and runs `asus-otel check`.
+- An operator turns per-client metrics on for one router, knowing it multiplies the series count.
+
+## Sources
+
+**CFG-1.** *(proposed)* Settings are read from the environment, with the prefix `ASUS_OTEL_`, into
+one pydantic-settings model. There is no config file. A missing required setting or an invalid
+value stops the process at start, naming the setting and never quoting its value.
+
+**CFG-2.** *(proposed)* The OpenTelemetry exporters read the SDK's own standard variables
+(`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES` and the rest).
+asus-otel defines no second name for any of them.
+
+## The router
+
+**CFG-3.** *(proposed)* The router settings are:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `ASUS_OTEL_HOST` | required | The router's hostname or IP address |
+| `ASUS_OTEL_USERNAME` | required | The admin username |
+| `ASUS_OTEL_PASSWORD` | | The admin password |
+| `ASUS_OTEL_PASSWORD_FILE` | | A file holding the password, read once at start |
+| `ASUS_OTEL_USE_SSL` | `true` | Use the router's HTTPS port |
+| `ASUS_OTEL_PORT` | the scheme's default | The web port, when the router serves on another |
+| `ASUS_OTEL_VERIFY_SSL` | `true` | Verify the router's certificate |
+| `ASUS_OTEL_CA_FILE` | | A CA bundle to verify it against, for a router with a private CA's certificate |
+| `ASUS_OTEL_NAME` | the host | The router's name in telemetry (MET-2) |
+
+**CFG-4.** *(proposed)* Exactly one of `ASUS_OTEL_PASSWORD` and `ASUS_OTEL_PASSWORD_FILE` is set,
+or the process refuses to start.
+
+**CFG-5.** *(proposed)* The password is a `SecretStr`. No log line, error message, event or metric
+contains it, and the settings model's `repr` hides it.
+
+## The poll
+
+**CFG-6.** *(proposed)* `ASUS_OTEL_INTERVAL` is the seconds between polls, default `30`, minimum
+`10`. `ASUS_OTEL_TIMEOUT` is the seconds one category's read may take, default `10`, and must be
+less than the interval.
+
+**CFG-7.** *(proposed)* `ASUS_OTEL_CATEGORIES` lists the metric groups to collect, comma separated,
+from MET-1's group names. The default is every group except `client`.
+
+**CFG-8.** *(proposed)* `ASUS_OTEL_CLIENT_EVENTS` turns on the client connected and disconnected
+events (EVT-8). Default `false`.
+
+## Output
+
+**CFG-9.** *(proposed)* Metrics and logs go over OTLP/HTTP, encoded as JSON, to the SDK's configured endpoint (CFG-2).
+`ASUS_OTEL_EXPORT_INTERVAL` is the metric export interval in seconds, default equal to
+`ASUS_OTEL_INTERVAL`.
+
+**CFG-10.** *(proposed)* `ASUS_OTEL_HEALTH_PORT` is the health endpoint's port (RUN-4), default
+`8000`. `ASUS_OTEL_LOG_LEVEL` is the process log level, default `INFO`.
+
+## Profiles
+
+**CFG-11.** *(proposed)* `ASUS_OTEL_PROFILES` is the Pyroscope server's address; setting it turns
+profiles on, and there is no separate switch. It is a `SecretStr`, since an address can carry
+credentials. `ASUS_OTEL_PROFILE_CPU` and `ASUS_OTEL_PROFILE_MEMORY` choose the profiles sent, both
+default `true`. The application name is `OTEL_SERVICE_NAME` when set, else `asus-otel`, and every
+profile is labelled with the router's name (`ASUS_OTEL_NAME`) and, where the pod sets them,
+`POD_NAMESPACE` and `POD_NAME`, as kubed-mcp labels its servers' profiles.
+
+**CFG-12.** *(proposed)* Profiles that are on but cannot start (the extra is not installed, or
+the agent refuses) log one warning naming the cause by type, and the collector runs without them.
