@@ -1,0 +1,133 @@
+[project]
+name = "kubed-asus-otel"
+description = "Reports an ASUS router's state as OpenTelemetry metrics, and its changes as log events."
+readme = "README.md"
+dynamic = ["version"]
+# The floor AsusRouter sets (PKG-4).
+requires-python = ">=3.11"
+keywords = ["asus", "router", "opentelemetry", "otlp", "metrics", "monitoring"]
+license = "MIT"
+license-files = ["LICENSE"]
+# One entry per interpreter CI actually sweeps, so the metadata and
+# .github/workflows/test.yml make the same claim. A bare "Python :: 3" tells an
+# installer nothing it can act on.
+classifiers = [
+  "Development Status :: 2 - Pre-Alpha",
+  "Environment :: No Input/Output (Daemon)",
+  "Intended Audience :: System Administrators",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: System :: Monitoring",
+  "Topic :: System :: Networking :: Monitoring",
+]
+authors = [{ name = "kubed-io" }]
+maintainers = [{ name = "kubed-io" }]
+# PKG-6, exactly: a new runtime dependency is a new row there first. Each floor is
+# the version the code is written against, each ceiling the next major.
+dependencies = [
+  # The router's web API, the one its phone app uses.
+  "asusrouter>=1.21.4,<2",
+  # The session handed to AsusRouter, and the health endpoint. asusrouter brings
+  # it; it is named because the code imports it.
+  "aiohttp>=3.14,<4",
+  # Meters, the logger provider and the resource, configured by hand (PKG-12).
+  "opentelemetry-sdk>=1.46.1,<2",
+  # OTLP/JSON over HTTP: no protobuf, and urllib3 is already in the tree. It pins
+  # the SDK to its own release, so renovate.json moves every opentelemetry-* together.
+  "opentelemetry-exporter-otlp-json-http>=0.67b1,<1",
+  # Every ASUS_OTEL_* setting and its validation.
+  "pydantic-settings>=2.16,<3",
+]
+
+[project.optional-dependencies]
+# Profiles to Pyroscope (PKG-8). The image installs it (the Dockerfile's
+# --extra profiles) and a plain install does not, so the package runs without it.
+profiles = ["pyroscope-io>=2.0.1,<3"]
+build = [
+  "setuptools_scm",
+  "build",
+  "wheel",
+  # Validates the built distribution's metadata. Used by .github/workflows/package.yml.
+  "twine",
+]
+test = [
+  "pytest",
+  "pytest-asyncio",
+  "ruff",
+  # test_packaging reads the dependency list with it.
+  "packaging",
+  "pyyaml>=6.0",
+]
+
+[build-system]
+requires = ["setuptools>=77.0.3", "setuptools_scm[toml]>=6.2"]
+build-backend = "setuptools.build_meta"
+
+[project.urls]
+Homepage = "https://github.com/kubed-io"
+Repository = "https://github.com/kubed-io/asus-otel"
+Issues = "https://github.com/kubed-io/asus-otel/issues"
+Changelog = "https://github.com/kubed-io/asus-otel/blob/main/CHANGELOG.md"
+
+[project.scripts]
+asus-otel = "kubed.asus_otel.main:cli"
+
+# The version comes from git tags; nothing in the tree states it (PKG-9).
+[tool.setuptools_scm]
+
+[tool.setuptools]
+# Every package, spelled out. `kubed` is a PEP 420 namespace with no __init__.py,
+# so it is never listed: naming only `kubed.asus_otel` and below keeps the
+# namespace open for the other kubed-io packages. tests/test_packaging.py holds it.
+packages = [
+  "kubed.asus_otel",
+]
+
+[tool.pytest.ini_options]
+minversion = "6.0"
+asyncio_mode = "auto"
+# pytest-asyncio warns until this is set; every fixture gets its own loop.
+asyncio_default_fixture_loop_scope = "function"
+addopts = "--verbose"
+testpaths = ["tests"]
+# The repo root, so a test imports the shared fakes as ``tests.fakes`` under a bare
+# ``pytest`` too, not only ``python -m pytest``.
+pythonpath = ["."]
+markers = [
+  "unit: mark a test as a unit test",
+  "integration: mark a test as an integration test",
+]
+
+[tool.ruff]
+# The oldest interpreter supported, so ruff flags what would break there.
+target-version = "py311"
+
+[tool.ruff.format]
+# Python only: keep ruff from reformatting code blocks in Markdown.
+exclude = ["*.md"]
+
+[tool.ruff.lint]
+select = [
+  "E", "W",   # pycodestyle
+  "F",        # pyflakes
+  "I",        # import sorting
+  "UP",       # constructs a newer supported Python does better
+  "B",        # bugbear
+  "SIM",      # simplifications
+  "C4",       # comprehensions
+  "PIE",      # small dead weight
+  "PTH",      # pathlib over os.path
+  "RET",      # return-flow noise
+  "RUF",      # ruff's own, incl. RUF100 for noqas that stopped applying
+  "BLE",      # blind except: each one must carry a noqa saying why
+]
+
+[tool.ruff.lint.per-file-ignores]
+# A long, specific assertion message is the point of a test.
+"tests/*" = ["E501"]

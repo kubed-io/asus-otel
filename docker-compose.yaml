@@ -1,0 +1,29 @@
+# Local build + smoke test for the kubed/asus-otel image. `docker buildx bake`
+# reads the build block below — that is what CI runs (image.yml, through
+# kubed-io/actions/build-image), so the tag list and x-bake settings here are the
+# release configuration, not just local convenience.
+services:
+  asus-otel:
+    image: &image kubed/asus-otel:latest
+    build:
+      context: .
+      target: runner
+      args:
+        PY_VERSION: ${PY_VERSION:-3.15}
+        # build-image's `fresh` lookup: a dependency's release reinstalls the dependency layer
+        DEPS_FRESH: ${DEPS_FRESH:-}
+      tags:
+      - *image
+      - kubed/asus-otel:${GIT_SHA:-latest}
+      - kubed/asus-otel:${GIT_REF:-latest}
+      - kubed/asus-otel:${GIT_TAG:-latest}
+      x-bake:
+        platforms:
+        - linux/amd64
+        - linux/arm64
+        cache-to: type=gha,mode=max,scope=asus-otel
+        cache-from: type=gha,scope=asus-otel
+    container_name: asus-otel
+    restart: "no"
+    ports:
+    - 8000:8000
