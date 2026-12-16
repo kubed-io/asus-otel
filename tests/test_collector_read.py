@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import ssl
+import time
 from collections.abc import AsyncIterator, Callable, Iterable
 from pathlib import Path
 from types import SimpleNamespace
@@ -51,6 +52,7 @@ class Reads:
 
     def __init__(self) -> None:
         self.seen: list[tuple[AsusData, ReadOutcome, float, str | None]] = []
+        self.login_failures: list[str] = []
 
     def on_read(
         self,
@@ -60,6 +62,9 @@ class Reads:
         error_type: str | None,
     ) -> None:
         self.seen.append((category, outcome, seconds, error_type))
+
+    def on_login_failed(self, error_type: str) -> None:
+        self.login_failures.append(error_type)
 
     def outcomes(self) -> dict[AsusData, tuple[ReadOutcome, str | None]]:
         return {c: (o, e) for c, o, _, e in self.seen}
@@ -171,21 +176,19 @@ async def test_router_is_given_no_fallback_and_strict_ssl(build: Build):
 
 
 async def test_certificate_failure_is_a_failed_poll_not_a_downgrade(build: Build):
+    # the library raises AsusRouterAccessError from the certificate error (the fake too)
+    certificate = AsusRouterSSLCertificateError()
     collector, made, reads = build(
-        script=[
-            Step(
-                "async_connect", outcome="error", error=AsusRouterSSLCertificateError()
-            )
-        ]
+        script=[Step("async_connect", outcome="error", error=certificate)]
     )
     await collector.start()
     snapshot = await collector.poll_once()
 
     assert snapshot.up is False
     assert snapshot.readings == {}
-    assert reads.seen
-    assert {e for _, o, _, e in reads.seen} == {"AsusRouterSSLCertificateError"}
-    assert {o for _, o, _, _ in reads.seen} == {ReadOutcome.ERROR}
+    # one failed login, named by its innermost library cause; no read observed (MET-21)
+    assert reads.login_failures == ["AsusRouterSSLCertificateError"]
+    assert reads.seen == []
     (fake,) = made  # one router, never rebuilt with other connection settings
     assert fake.calls == [("async_connect",)]
     config = {k.value: v for k, v in fake.init_kwargs["connection_config"].items()}
@@ -203,10 +206,11 @@ async def test_snapshot_up_needs_a_login_and_one_category(build: Build):
     assert second.up is True
     assert second.model == "GT-AX11000"
 
-    collector, made, _ = build(script=[Step("async_connect", outcome="error")])
+    collector, made, reads = build(script=[Step("async_connect", outcome="error")])
     await collector.start()
     assert (await collector.poll_once()).up is False  # no login, no reads
     assert reads_of(made[-1]) == []
+    assert reads.login_failures == ["AsusRouterConnectionError"]
     again = await collector.poll_once()  # the next poll logs in again
     assert again.up is True
     assert [c for c in made[-1].calls if c[0] != "async_get_data"] == [
@@ -216,10 +220,15 @@ async def test_snapshot_up_needs_a_login_and_one_category(build: Build):
     ]
 
 
+QUICK = SETTINGS.model_copy(update={"timeout": 0.05})
+# TIMEOUT plus room for a slow runner; a hang the bound misses lasts the step's delay, 5 s
+BOUND = QUICK.timeout + 0.5
+
+
 async def test_read_timeout_is_an_error(build: Build):
-    quick = SETTINGS.model_copy(update={"timeout": 0.05})
+    # the library turns the cancelled request into AsusRouterTimeoutError (the fake too)
     collector, _, reads = build(
-        quick, script=[Step("async_get_data", AsusData.WAN, delay=1.0)]
+        QUICK, script=[Step("async_get_data", AsusData.WAN, delay=5.0)]
     )
     await collector.start()
     snapshot = await collector.poll_once()
@@ -227,16 +236,53 @@ async def test_read_timeout_is_an_error(build: Build):
     assert AsusData.WAN not in snapshot.readings
     assert reads.outcomes()[AsusData.WAN] == (ReadOutcome.ERROR, "TimeoutError")
     (seconds,) = [s for c, _, s, _ in reads.seen if c == AsusData.WAN]
-    assert 0.04 <= seconds < 1.0
+    assert QUICK.timeout * 0.8 <= seconds < BOUND
 
-    # a login that hangs is bounded the same way, and fails the poll
-    collector, _, reads = build(quick, script=[Step("async_connect", delay=1.0)])
+
+async def test_an_unanswered_login_is_bounded_and_fails_the_poll(build: Build):
+    """The blackhole: the library swallows the cancellation and its connect returns False."""
+    hang = Step("async_connect", delay=5.0)
+    collector, made, reads = build(QUICK, script=[hang, hang])
+
+    started = time.monotonic()
     await collector.start()
-    snapshot = await collector.poll_once()
-    assert snapshot.up is False
-    assert {(o, e) for _, o, _, e in reads.seen} == {
-        (ReadOutcome.ERROR, "TimeoutError")
-    }
+    assert time.monotonic() - started < BOUND
+    started = time.monotonic()
+    first = await collector.poll_once()  # reports start's attempt
+    second = await collector.poll_once()  # tries again, bounded again
+    assert time.monotonic() - started < BOUND
+
+    assert first.up is False and second.up is False
+    assert reads.login_failures == ["TimeoutError", "TimeoutError"]
+    assert reads.seen == []
+    # a connect that gave up is a failed login: identity is never asked after it
+    assert made[-1].calls == [("async_connect",), ("async_connect",)]
+
+
+async def test_the_same_object_as_last_poll_is_stale(build: Build):
+    """COL-13: after a 200 the library can hand back its previous state, the same object."""
+    collector, _, reads = build(
+        script=[
+            Step("async_get_data", AsusData.WAN),
+            Step("async_get_data", AsusData.WAN, "repeat"),
+        ]
+    )
+    await collector.start()
+    first = await collector.poll_once()
+    second = await collector.poll_once()
+
+    assert AsusData.WAN in first.readings
+    assert AsusData.WAN not in second.readings
+    assert reads.outcomes()[AsusData.WAN] == (ReadOutcome.ERROR, "StaleReadingError")
+    assert second.readings[AsusData.CPU] is not first.readings[AsusData.CPU]
+    third = await collector.poll_once()  # a fresh object again
+    assert AsusData.WAN in third.readings
+
+
+async def test_poll_before_start_is_refused(build: Build):
+    collector, _, _ = build()
+    with pytest.raises(RuntimeError, match="start"):
+        await collector.poll_once()
 
 
 async def test_an_empty_or_not_implemented_read_is_unsupported_and_missing(

@@ -101,7 +101,11 @@ starts a test: `asus.speedtest.download` and `asus.speedtest.upload` (gauges, `b
 ## The collector's own instruments
 
 **MET-20.** *(proposed)* `asus.poll.duration`, a histogram in `s`, records each category's read,
-with `asus.category` and `asus.outcome` (`ok`, `error`, `unsupported`).
+with `asus.category` and `asus.outcome` (`ok`, `error`, `unsupported`). A poll whose login fails
+reads nothing and records no sample.
 
 **MET-21.** *(proposed)* `asus.poll.errors`, a counter in `{error}`, counts failed reads, with
-`asus.category` and `error.type` (the exception's class name).
+`asus.category` and `error.type`, and counts a failed login once, with `asus.category` `login`.
+`error.type` is the class name of the innermost AsusRouter error the failure carries (a certificate
+failure at login is `AsusRouterSSLCertificateError`), `TimeoutError` when `ASUS_OTEL_TIMEOUT`
+ran out, and `StaleReadingError` for a read the router did not answer (COL-13).

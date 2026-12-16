@@ -16,7 +16,12 @@ from pathlib import Path
 from typing import Any, Literal
 
 from asusrouter import AsusData, AsusRouter
-from asusrouter.error import AsusRouterConnectionError
+from asusrouter.error import (
+    AsusRouterAccessError,
+    AsusRouterConnectionError,
+    AsusRouterSSLCertificateError,
+    AsusRouterTimeoutError,
+)
 from asusrouter.modules.identity import AsusDevice
 
 from scripts.fixtures import from_json
@@ -24,7 +29,7 @@ from scripts.fixtures import from_json
 FIXTURES = Path(__file__).parent / "fixtures"
 READS = ("async_connect", "async_get_identity", "async_get_data", "async_disconnect")
 
-Outcome = Literal["ok", "cached", "empty", "error"]
+Outcome = Literal["ok", "cached", "empty", "error", "repeat"]
 
 
 def fixtures() -> dict[AsusData, Any]:
@@ -48,10 +53,19 @@ class Step:
     - ``ok``: answer as usual (a read returns a fresh copy of its fixture).
     - ``cached``: a read returns the value it returned last, with no request.
     - ``empty``: a read returns ``{}``.
-    - ``error``: raise ``error`` (default ``AsusRouterConnectionError``).
+    - ``repeat``: a read returns the very object it returned last, after a request that
+      ended 200: the library's state after an unparseable body or a broken read
+      (``ok`` when it has returned nothing yet).
+    - ``error``: raise ``error`` (default ``AsusRouterConnectionError``), shaped as the
+      library raises it: a certificate failure at login is an ``AsusRouterAccessError``
+      caused by the ``AsusRouterSSLCertificateError``.
 
     ``category`` narrows an ``async_get_data`` step to one category (``None``: any). ``delay``
-    seconds pass (``asyncio.sleep``) before the step acts.
+    seconds pass (``asyncio.sleep``) before the step acts. A cancellation during the delay is
+    handled the way the library handles it: ``async_connect`` swallows it and connects again
+    (`AsusRouter.async_connect` does, after `async_init_connection`'s attempt gives up), for
+    another ``delay``, and returns ``False`` when that is cancelled too; any other read's
+    request raises ``AsusRouterTimeoutError`` from it.
     """
 
     method: str
@@ -63,7 +77,8 @@ class Step:
     def __post_init__(self) -> None:
         if self.method not in READS:
             raise ValueError(f"COL-2: {self.method}")
-        if self.outcome in ("cached", "empty") and self.method != "async_get_data":
+        reads = ("cached", "empty", "repeat")
+        if self.outcome in reads and self.method != "async_get_data":
             raise ValueError(f"{self.outcome} is a read's outcome, not {self.method}'s")
 
 
@@ -101,7 +116,10 @@ class FakeAsusRouter:
             raise AttributeError(name)
         raise AssertionError(f"COL-2: {name}")
 
-    async def _step(self, method: str, category: AsusData | None = None) -> Outcome:
+    async def _step(
+        self, method: str, category: AsusData | None = None
+    ) -> Outcome | None:
+        """The step's outcome, or ``None`` for a connect that gave up (returns False)."""
         for i, step in enumerate(self.script):
             if step.method == method and step.category in (None, category):
                 del self.script[i]
@@ -109,17 +127,34 @@ class FakeAsusRouter:
         else:
             return "ok"
         if step.delay:
-            await asyncio.sleep(step.delay)
+            attempts = 2 if method == "async_connect" else 1
+            for _ in range(attempts):
+                try:
+                    await asyncio.sleep(step.delay)
+                    break
+                except asyncio.CancelledError as exc:
+                    if method != "async_connect":
+                        self._request_failed(method)
+                        raise AsusRouterTimeoutError("synthetic: cancelled") from exc
+            else:
+                return None  # connection.py: a cancelled connect returns False
         if step.outcome == "error":
-            if method == "async_get_data" and self.on_request is not None:
-                self.on_request(None)
-            raise step.error or AsusRouterConnectionError("synthetic failure")
+            self._request_failed(method)
+            error = step.error or AsusRouterConnectionError("synthetic failure")
+            if method == "async_connect" and isinstance(
+                error, AsusRouterSSLCertificateError
+            ):
+                raise AsusRouterAccessError("synthetic: login failed") from error
+            raise error
         return step.outcome
+
+    def _request_failed(self, method: str) -> None:
+        if method == "async_get_data" and self.on_request is not None:
+            self.on_request(None)
 
     async def async_connect(self) -> bool:
         self.calls.append(("async_connect",))
-        await self._step("async_connect")
-        return True
+        return await self._step("async_connect") is not None
 
     async def async_get_identity(self, force: bool = False) -> AsusDevice:
         self.calls.append(("async_get_identity", force))
@@ -129,6 +164,10 @@ class FakeAsusRouter:
     async def async_get_data(self, datatype: AsusData, force: bool = False) -> Any:
         self.calls.append(("async_get_data", datatype, force))
         outcome = await self._step("async_get_data", datatype)
+        if outcome == "repeat" and datatype in self._last:
+            if self.on_request is not None:
+                self.on_request(200)
+            return self._last[datatype]
         if outcome == "cached":
             if datatype not in self._last:
                 self._last[datatype] = copy.deepcopy(self._fixture(datatype))
