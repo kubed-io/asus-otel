@@ -22,7 +22,6 @@ import dataclasses
 import ipaddress
 import json
 import re
-import ssl
 import sys
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
@@ -71,6 +70,7 @@ from asusrouter.modules.vpnc import AsusVPNC, AsusVPNType
 from asusrouter.modules.wireguard import AsusWireGuardClient, AsusWireGuardServer
 from asusrouter.modules.wlan import Wlan
 
+from kubed.asus_otel.collector import ssl_for
 from kubed.asus_otel.config import ConfigError, Settings, load_settings
 from kubed.asus_otel.groups import ALL_GROUPS, categories_for
 
@@ -481,17 +481,6 @@ class Scrubber:
 # --- the recorder ------------------------------------------------------------------
 
 
-def _ssl_for(settings: Settings) -> ssl.SSLContext | bool:
-    # The collector's own TLS rule (COL-14), until it lands there to import.
-    if not settings.verify_ssl:
-        return False
-    if settings.ca_file is not None:
-        context = ssl.create_default_context(cafile=settings.ca_file)
-        context.verify_flags &= ~ssl.VERIFY_X509_STRICT
-        return context
-    return True
-
-
 def _write(path: Path, value: Any) -> None:
     path.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n")
 
@@ -505,7 +494,7 @@ async def record(
     """Read the identity and every category once; write each scrubbed, never raw."""
     directory.mkdir(parents=True, exist_ok=True)
     scrubber = Scrubber()
-    connector = aiohttp.TCPConnector(ssl=_ssl_for(settings))
+    connector = aiohttp.TCPConnector(ssl=ssl_for(settings))
     async with aiohttp.ClientSession(connector=connector) as session:
         router = router_factory(
             hostname=settings.host,
