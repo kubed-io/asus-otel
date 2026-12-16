@@ -1,18 +1,396 @@
 {
-  "02:00:00:00:00:11": {
+  "02:00:00:00:00:02": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.CONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-3",
+      "mac": "02:00:00:00:00:02",
+      "vendor": "LG Innotek"
+    },
+    "connection": {
+      "$type": "AsusClientConnectionWlan",
+      "type": "ConnectionType.WLAN_2G",
+      "ip_address": "192.0.2.3",
+      "ip_method": "IPAddressType.DHCP",
+      "internet_state": true,
+      "internet_mode": "InternetMode.ALLOW",
+      "node": "02:00:00:00:00:01",
+      "online": true,
+      "aimesh": false,
+      "guest": false,
+      "guest_id": 0,
+      "rssi": -51,
+      "since": {
+        "$type": "datetime",
+        "value": "2026-12-16T17:15:58+00:00"
+      },
+      "rx_speed": 72.2,
+      "tx_speed": 72.2
+    }
+  },
+  "02:00:00:00:00:03": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.CONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-4",
+      "mac": "02:00:00:00:00:03",
+      "vendor": "LG Innotek"
+    },
+    "connection": {
+      "$type": "AsusClientConnectionWlan",
+      "type": "ConnectionType.WLAN_2G",
+      "ip_address": "192.0.2.4",
+      "ip_method": "IPAddressType.DHCP",
+      "internet_state": true,
+      "internet_mode": "InternetMode.ALLOW",
+      "node": "02:00:00:00:00:01",
+      "online": true,
+      "aimesh": false,
+      "guest": false,
+      "guest_id": 0,
+      "rssi": -52,
+      "since": {
+        "$type": "datetime",
+        "value": "2026-12-16T17:11:10+00:00"
+      },
+      "rx_speed": 72.2,
+      "tx_speed": 65.0
+    }
+  },
+  "02:00:00:00:00:04": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.CONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-5",
+      "mac": "02:00:00:00:00:04",
+      "vendor": "LG Innotek"
+    },
+    "connection": {
+      "$type": "AsusClientConnectionWlan",
+      "type": "ConnectionType.WLAN_5G",
+      "ip_address": "192.0.2.5",
+      "ip_method": "IPAddressType.DHCP",
+      "internet_state": true,
+      "internet_mode": "InternetMode.ALLOW",
+      "node": "02:00:00:00:00:01",
+      "online": true,
+      "aimesh": false,
+      "guest": false,
+      "guest_id": 0,
+      "rssi": -39,
+      "since": {
+        "$type": "datetime",
+        "value": "2026-12-16T17:14:34+00:00"
+      },
+      "rx_speed": 866.7,
+      "tx_speed": 866.7
+    }
+  },
+  "02:00:00:00:00:05": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.CONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-6",
+      "mac": "02:00:00:00:00:05",
+      "vendor": "Android 13"
+    },
+    "connection": {
+      "$type": "AsusClientConnectionWlan",
+      "type": "ConnectionType.WLAN_5G",
+      "ip_address": "192.0.2.6",
+      "ip_method": "IPAddressType.DHCP",
+      "internet_state": true,
+      "internet_mode": "InternetMode.ALLOW",
+      "node": "02:00:00:00:00:01",
+      "online": true,
+      "aimesh": false,
+      "guest": false,
+      "guest_id": 0,
+      "rssi": -75,
+      "since": {
+        "$type": "datetime",
+        "value": "2026-12-16T17:11:32+00:00"
+      },
+      "rx_speed": 6.0,
+      "tx_speed": 272.2
+    }
+  },
+  "02:00:00:00:00:06": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.CONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-7",
+      "mac": "02:00:00:00:00:06",
+      "vendor": "dhcpcd-6.8.2:Linux-3.8.13+:armv"
+    },
+    "connection": {
+      "$type": "AsusClientConnectionWlan",
+      "type": "ConnectionType.WLAN_5G",
+      "ip_address": "192.0.2.7",
+      "ip_method": "IPAddressType.DHCP",
+      "internet_state": true,
+      "internet_mode": "InternetMode.ALLOW",
+      "node": "02:00:00:00:00:01",
+      "online": true,
+      "aimesh": false,
+      "guest": false,
+      "guest_id": 0,
+      "rssi": -47,
+      "since": {
+        "$type": "datetime",
+        "value": "2026-12-16T17:10:36+00:00"
+      },
+      "rx_speed": 433.3,
+      "tx_speed": 433.3
+    }
+  },
+  "02:00:00:00:00:07": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.CONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-8",
+      "mac": "02:00:00:00:00:07",
+      "vendor": "Android 17"
+    },
+    "connection": {
+      "$type": "AsusClientConnectionWlan",
+      "type": "ConnectionType.WLAN_5G",
+      "ip_address": "192.0.2.8",
+      "ip_method": "IPAddressType.DHCP",
+      "internet_state": true,
+      "internet_mode": "InternetMode.ALLOW",
+      "node": "02:00:00:00:00:01",
+      "online": true,
+      "aimesh": false,
+      "guest": false,
+      "guest_id": 0,
+      "rssi": -62,
+      "since": {
+        "$type": "datetime",
+        "value": "2026-12-16T17:10:35+00:00"
+      },
+      "rx_speed": 6.0,
+      "tx_speed": 1134.2
+    }
+  },
+  "02:00:00:00:00:08": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.CONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-9",
+      "mac": "02:00:00:00:00:08",
+      "vendor": "Apple, Inc."
+    },
+    "connection": {
+      "$type": "AsusClientConnectionWlan",
+      "type": "ConnectionType.WLAN_5G",
+      "ip_address": "192.0.2.9",
+      "ip_method": "IPAddressType.DHCP",
+      "internet_state": true,
+      "internet_mode": "InternetMode.ALLOW",
+      "node": "02:00:00:00:00:01",
+      "online": true,
+      "aimesh": false,
+      "guest": false,
+      "guest_id": 0,
+      "rssi": -55,
+      "since": {
+        "$type": "datetime",
+        "value": "2026-12-16T17:10:22+00:00"
+      },
+      "rx_speed": 24.0,
+      "tx_speed": 1201.0
+    }
+  },
+  "02:00:00:00:00:09": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.CONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-10",
+      "mac": "02:00:00:00:00:09",
+      "vendor": "GIGA-BYTE TECHNOLOGY CO., LTD."
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.WIRED",
+      "ip_address": "192.0.2.10",
+      "ip_method": "IPAddressType.STATIC",
+      "internet_state": true,
+      "internet_mode": "InternetMode.ALLOW",
+      "node": "02:00:00:00:00:01",
+      "online": true,
+      "aimesh": false
+    }
+  },
+  "02:00:00:00:00:0A": {
     "$type": "AsusClient",
     "state": "ConnectionState.CONNECTED",
     "description": {
       "$type": "AsusClientDescription",
       "name": "device-11",
-      "mac": "02:00:00:00:00:11",
-      "vendor": "Example Vendor"
+      "mac": "02:00:00:00:00:0A",
+      "vendor": "Raspberry Pi Trading Ltd"
     },
     "connection": {
       "$type": "AsusClientConnection",
       "type": "ConnectionType.WIRED",
       "ip_address": "192.0.2.11",
-      "ip_method": "Manual",
+      "ip_method": "IPAddressType.STATIC",
+      "internet_state": true,
+      "internet_mode": "InternetMode.ALLOW",
+      "node": "02:00:00:00:00:01",
+      "online": true,
+      "aimesh": false
+    }
+  },
+  "02:00:00:00:00:0B": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.CONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-12",
+      "mac": "02:00:00:00:00:0B",
+      "vendor": "EliteGroup Computer Systems Co., LTD."
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.WIRED",
+      "ip_address": "192.0.2.12",
+      "ip_method": "IPAddressType.STATIC",
+      "internet_state": true,
+      "internet_mode": "InternetMode.ALLOW",
+      "node": "02:00:00:00:00:01",
+      "online": true,
+      "aimesh": false
+    }
+  },
+  "02:00:00:00:00:0C": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.CONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-13",
+      "mac": "02:00:00:00:00:0C",
+      "vendor": null
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.WIRED",
+      "ip_address": "192.0.2.13",
+      "ip_method": "IPAddressType.STATIC",
+      "internet_state": true,
+      "internet_mode": "InternetMode.ALLOW",
+      "node": "02:00:00:00:00:01",
+      "online": true,
+      "aimesh": false
+    }
+  },
+  "02:00:00:00:00:0D": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.CONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-14",
+      "mac": "02:00:00:00:00:0D",
+      "vendor": null
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.WIRED",
+      "ip_address": "192.0.2.14",
+      "ip_method": "IPAddressType.STATIC",
+      "internet_state": true,
+      "internet_mode": "InternetMode.ALLOW",
+      "node": "02:00:00:00:00:01",
+      "online": true,
+      "aimesh": false
+    }
+  },
+  "02:00:00:00:00:0E": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.CONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "02:00:00:00:00:0E",
+      "mac": "02:00:00:00:00:0E",
+      "vendor": null
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.WIRED",
+      "ip_address": "192.0.2.15",
+      "ip_method": "IPAddressType.STATIC",
+      "internet_state": true,
+      "internet_mode": "InternetMode.ALLOW",
+      "node": "02:00:00:00:00:01",
+      "online": true,
+      "aimesh": false
+    }
+  },
+  "02:00:00:00:00:0F": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.CONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-15",
+      "mac": "02:00:00:00:00:0F",
+      "vendor": "Synology Incorporated"
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.WIRED",
+      "ip_address": "192.0.2.16",
+      "ip_method": "IPAddressType.STATIC",
+      "internet_state": true,
+      "internet_mode": "InternetMode.ALLOW",
+      "node": "02:00:00:00:00:01",
+      "online": true,
+      "aimesh": false
+    }
+  },
+  "02:00:00:00:00:10": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.DISCONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "02:00:00:00:00:10",
+      "mac": "02:00:00:00:00:10",
+      "vendor": null
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.DISCONNECTED",
+      "ip_address": null,
+      "ip_method": null,
+      "internet_state": null,
+      "internet_mode": "InternetMode.UNKNOWN",
+      "node": null,
+      "online": false,
+      "aimesh": null
+    }
+  },
+  "02:00:00:00:00:11": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.CONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-16",
+      "mac": "02:00:00:00:00:11",
+      "vendor": "Raspberry Pi Trading Ltd"
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.WIRED",
+      "ip_address": "192.0.2.17",
+      "ip_method": "IPAddressType.STATIC",
       "internet_state": true,
       "internet_mode": "InternetMode.ALLOW",
       "node": "02:00:00:00:00:01",
@@ -25,29 +403,20 @@
     "state": "ConnectionState.CONNECTED",
     "description": {
       "$type": "AsusClientDescription",
-      "name": "device-12",
+      "name": "02:00:00:00:00:12",
       "mac": "02:00:00:00:00:12",
       "vendor": null
     },
     "connection": {
-      "$type": "AsusClientConnectionWlan",
-      "type": "ConnectionType.WLAN_5G",
-      "ip_address": "192.0.2.12",
-      "ip_method": "DHCP",
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.WIRED",
+      "ip_address": "192.0.2.18",
+      "ip_method": "IPAddressType.STATIC",
       "internet_state": true,
       "internet_mode": "InternetMode.ALLOW",
       "node": "02:00:00:00:00:01",
       "online": true,
-      "aimesh": false,
-      "guest": false,
-      "guest_id": 0,
-      "rssi": -52,
-      "since": {
-        "$type": "datetime",
-        "value": "2026-12-01T04:30:00+00:00"
-      },
-      "rx_speed": 866.7,
-      "tx_speed": 780.0
+      "aimesh": false
     }
   },
   "02:00:00:00:00:13": {
@@ -55,15 +424,666 @@
     "state": "ConnectionState.DISCONNECTED",
     "description": {
       "$type": "AsusClientDescription",
-      "name": "device-13",
+      "name": "device-17",
       "mac": "02:00:00:00:00:13",
       "vendor": null
     },
     "connection": {
       "$type": "AsusClientConnection",
       "type": "ConnectionType.DISCONNECTED",
-      "ip_address": "192.0.2.13",
-      "ip_method": "DHCP",
+      "ip_address": "192.0.2.19",
+      "ip_method": "IPAddressType.STATIC",
+      "internet_state": null,
+      "internet_mode": "InternetMode.ALLOW",
+      "node": null,
+      "online": false,
+      "aimesh": null
+    }
+  },
+  "02:00:00:00:00:14": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.DISCONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "02:00:00:00:00:14",
+      "mac": "02:00:00:00:00:14",
+      "vendor": null
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.DISCONNECTED",
+      "ip_address": "192.0.2.20",
+      "ip_method": "IPAddressType.STATIC",
+      "internet_state": null,
+      "internet_mode": "InternetMode.ALLOW",
+      "node": null,
+      "online": false,
+      "aimesh": null
+    }
+  },
+  "02:00:00:00:00:15": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.DISCONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-8",
+      "mac": "02:00:00:00:00:15",
+      "vendor": "Android 17"
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.DISCONNECTED",
+      "ip_address": null,
+      "ip_method": null,
+      "internet_state": null,
+      "internet_mode": "InternetMode.UNKNOWN",
+      "node": null,
+      "online": false,
+      "aimesh": null
+    }
+  },
+  "02:00:00:00:00:16": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.DISCONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "02:00:00:00:00:16",
+      "mac": "02:00:00:00:00:16",
+      "vendor": "PLANEX HOLDING INC."
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.DISCONNECTED",
+      "ip_address": null,
+      "ip_method": null,
+      "internet_state": null,
+      "internet_mode": "InternetMode.UNKNOWN",
+      "node": null,
+      "online": false,
+      "aimesh": null
+    }
+  },
+  "02:00:00:00:00:17": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.DISCONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-18",
+      "mac": "02:00:00:00:00:17",
+      "vendor": "Android 14"
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.DISCONNECTED",
+      "ip_address": null,
+      "ip_method": null,
+      "internet_state": null,
+      "internet_mode": "InternetMode.UNKNOWN",
+      "node": null,
+      "online": false,
+      "aimesh": null
+    }
+  },
+  "02:00:00:00:00:18": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.DISCONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-19",
+      "mac": "02:00:00:00:00:18",
+      "vendor": "Android 16"
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.DISCONNECTED",
+      "ip_address": null,
+      "ip_method": null,
+      "internet_state": null,
+      "internet_mode": "InternetMode.UNKNOWN",
+      "node": null,
+      "online": false,
+      "aimesh": null
+    }
+  },
+  "02:00:00:00:00:19": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.DISCONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-9",
+      "mac": "02:00:00:00:00:19",
+      "vendor": "Apple, Inc."
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.DISCONNECTED",
+      "ip_address": null,
+      "ip_method": null,
+      "internet_state": null,
+      "internet_mode": "InternetMode.UNKNOWN",
+      "node": null,
+      "online": false,
+      "aimesh": null
+    }
+  },
+  "02:00:00:00:00:1A": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.DISCONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "02:00:00:00:00:1A",
+      "mac": "02:00:00:00:00:1A",
+      "vendor": "Google Inc."
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.DISCONNECTED",
+      "ip_address": null,
+      "ip_method": null,
+      "internet_state": null,
+      "internet_mode": "InternetMode.UNKNOWN",
+      "node": null,
+      "online": false,
+      "aimesh": null
+    }
+  },
+  "02:00:00:00:00:1B": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.DISCONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-20",
+      "mac": "02:00:00:00:00:1B",
+      "vendor": "NETGEAR"
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.DISCONNECTED",
+      "ip_address": null,
+      "ip_method": null,
+      "internet_state": null,
+      "internet_mode": "InternetMode.UNKNOWN",
+      "node": null,
+      "online": false,
+      "aimesh": null
+    }
+  },
+  "02:00:00:00:00:1C": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.DISCONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-21",
+      "mac": "02:00:00:00:00:1C",
+      "vendor": null
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.DISCONNECTED",
+      "ip_address": null,
+      "ip_method": null,
+      "internet_state": null,
+      "internet_mode": "InternetMode.UNKNOWN",
+      "node": null,
+      "online": false,
+      "aimesh": null
+    }
+  },
+  "02:00:00:00:00:1D": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.DISCONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-22",
+      "mac": "02:00:00:00:00:1D",
+      "vendor": "Synology Incorporated"
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.DISCONNECTED",
+      "ip_address": null,
+      "ip_method": null,
+      "internet_state": null,
+      "internet_mode": "InternetMode.UNKNOWN",
+      "node": null,
+      "online": false,
+      "aimesh": null
+    }
+  },
+  "02:00:00:00:00:1E": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.DISCONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-23",
+      "mac": "02:00:00:00:00:1E",
+      "vendor": "CyberPower Systems, Inc."
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.DISCONNECTED",
+      "ip_address": null,
+      "ip_method": null,
+      "internet_state": null,
+      "internet_mode": "InternetMode.UNKNOWN",
+      "node": null,
+      "online": false,
+      "aimesh": null
+    }
+  },
+  "02:00:00:00:00:1F": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.DISCONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-24",
+      "mac": "02:00:00:00:00:1F",
+      "vendor": "Apple, Inc."
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.DISCONNECTED",
+      "ip_address": null,
+      "ip_method": null,
+      "internet_state": null,
+      "internet_mode": "InternetMode.UNKNOWN",
+      "node": null,
+      "online": false,
+      "aimesh": null
+    }
+  },
+  "02:00:00:00:00:20": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.DISCONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-25",
+      "mac": "02:00:00:00:00:20",
+      "vendor": "Android 13"
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.DISCONNECTED",
+      "ip_address": null,
+      "ip_method": null,
+      "internet_state": null,
+      "internet_mode": "InternetMode.UNKNOWN",
+      "node": null,
+      "online": false,
+      "aimesh": null
+    }
+  },
+  "02:00:00:00:00:21": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.DISCONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-26",
+      "mac": "02:00:00:00:00:21",
+      "vendor": "Android 12"
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.DISCONNECTED",
+      "ip_address": null,
+      "ip_method": null,
+      "internet_state": null,
+      "internet_mode": "InternetMode.UNKNOWN",
+      "node": null,
+      "online": false,
+      "aimesh": null
+    }
+  },
+  "02:00:00:00:00:22": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.DISCONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-27",
+      "mac": "02:00:00:00:00:22",
+      "vendor": "Samsung Group"
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.DISCONNECTED",
+      "ip_address": null,
+      "ip_method": null,
+      "internet_state": null,
+      "internet_mode": "InternetMode.UNKNOWN",
+      "node": null,
+      "online": false,
+      "aimesh": null
+    }
+  },
+  "02:00:00:00:00:23": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.DISCONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-28",
+      "mac": "02:00:00:00:00:23",
+      "vendor": "Samsung Group"
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.DISCONNECTED",
+      "ip_address": null,
+      "ip_method": null,
+      "internet_state": null,
+      "internet_mode": "InternetMode.UNKNOWN",
+      "node": null,
+      "online": false,
+      "aimesh": null
+    }
+  },
+  "02:00:00:00:00:24": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.DISCONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-29",
+      "mac": "02:00:00:00:00:24",
+      "vendor": "Panda Wireless, Inc."
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.DISCONNECTED",
+      "ip_address": null,
+      "ip_method": null,
+      "internet_state": null,
+      "internet_mode": "InternetMode.UNKNOWN",
+      "node": null,
+      "online": false,
+      "aimesh": null
+    }
+  },
+  "02:00:00:00:00:25": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.DISCONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-26",
+      "mac": "02:00:00:00:00:25",
+      "vendor": "Android 12"
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.DISCONNECTED",
+      "ip_address": null,
+      "ip_method": null,
+      "internet_state": null,
+      "internet_mode": "InternetMode.UNKNOWN",
+      "node": null,
+      "online": false,
+      "aimesh": null
+    }
+  },
+  "02:00:00:00:00:26": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.DISCONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-25",
+      "mac": "02:00:00:00:00:26",
+      "vendor": "Android 13"
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.DISCONNECTED",
+      "ip_address": null,
+      "ip_method": null,
+      "internet_state": null,
+      "internet_mode": "InternetMode.UNKNOWN",
+      "node": null,
+      "online": false,
+      "aimesh": null
+    }
+  },
+  "02:00:00:00:00:27": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.DISCONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-30",
+      "mac": "02:00:00:00:00:27",
+      "vendor": "Apple, Inc."
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.DISCONNECTED",
+      "ip_address": null,
+      "ip_method": null,
+      "internet_state": null,
+      "internet_mode": "InternetMode.UNKNOWN",
+      "node": null,
+      "online": false,
+      "aimesh": null
+    }
+  },
+  "02:00:00:00:00:28": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.DISCONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-18",
+      "mac": "02:00:00:00:00:28",
+      "vendor": "Android 14"
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.DISCONNECTED",
+      "ip_address": null,
+      "ip_method": null,
+      "internet_state": null,
+      "internet_mode": "InternetMode.UNKNOWN",
+      "node": null,
+      "online": false,
+      "aimesh": null
+    }
+  },
+  "02:00:00:00:00:29": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.DISCONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-9",
+      "mac": "02:00:00:00:00:29",
+      "vendor": "Apple, Inc."
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.DISCONNECTED",
+      "ip_address": null,
+      "ip_method": null,
+      "internet_state": null,
+      "internet_mode": "InternetMode.UNKNOWN",
+      "node": null,
+      "online": false,
+      "aimesh": null
+    }
+  },
+  "02:00:00:00:00:2A": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.DISCONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-9",
+      "mac": "02:00:00:00:00:2A",
+      "vendor": "Apple, Inc."
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.DISCONNECTED",
+      "ip_address": null,
+      "ip_method": null,
+      "internet_state": null,
+      "internet_mode": "InternetMode.UNKNOWN",
+      "node": null,
+      "online": false,
+      "aimesh": null
+    }
+  },
+  "02:00:00:00:00:2B": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.DISCONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-9",
+      "mac": "02:00:00:00:00:2B",
+      "vendor": "Apple, Inc."
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.DISCONNECTED",
+      "ip_address": null,
+      "ip_method": null,
+      "internet_state": null,
+      "internet_mode": "InternetMode.UNKNOWN",
+      "node": null,
+      "online": false,
+      "aimesh": null
+    }
+  },
+  "02:00:00:00:00:2C": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.DISCONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-31",
+      "mac": "02:00:00:00:00:2C",
+      "vendor": "Android 17"
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.DISCONNECTED",
+      "ip_address": null,
+      "ip_method": null,
+      "internet_state": null,
+      "internet_mode": "InternetMode.UNKNOWN",
+      "node": null,
+      "online": false,
+      "aimesh": null
+    }
+  },
+  "02:00:00:00:00:2D": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.DISCONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-9",
+      "mac": "02:00:00:00:00:2D",
+      "vendor": "Apple, Inc."
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.DISCONNECTED",
+      "ip_address": null,
+      "ip_method": null,
+      "internet_state": null,
+      "internet_mode": "InternetMode.UNKNOWN",
+      "node": null,
+      "online": false,
+      "aimesh": null
+    }
+  },
+  "02:00:00:00:00:2E": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.DISCONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-32",
+      "mac": "02:00:00:00:00:2E",
+      "vendor": null
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.DISCONNECTED",
+      "ip_address": null,
+      "ip_method": null,
+      "internet_state": null,
+      "internet_mode": "InternetMode.UNKNOWN",
+      "node": null,
+      "online": false,
+      "aimesh": null
+    }
+  },
+  "02:00:00:00:00:2F": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.DISCONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-33",
+      "mac": "02:00:00:00:00:2F",
+      "vendor": null
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.DISCONNECTED",
+      "ip_address": null,
+      "ip_method": null,
+      "internet_state": null,
+      "internet_mode": "InternetMode.UNKNOWN",
+      "node": null,
+      "online": false,
+      "aimesh": null
+    }
+  },
+  "02:00:00:00:00:30": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.DISCONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-15",
+      "mac": "02:00:00:00:00:30",
+      "vendor": null
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.DISCONNECTED",
+      "ip_address": null,
+      "ip_method": null,
+      "internet_state": null,
+      "internet_mode": "InternetMode.UNKNOWN",
+      "node": null,
+      "online": false,
+      "aimesh": null
+    }
+  },
+  "02:00:00:00:00:31": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.DISCONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-34",
+      "mac": "02:00:00:00:00:31",
+      "vendor": null
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.DISCONNECTED",
+      "ip_address": null,
+      "ip_method": null,
+      "internet_state": null,
+      "internet_mode": "InternetMode.UNKNOWN",
+      "node": null,
+      "online": false,
+      "aimesh": null
+    }
+  },
+  "02:00:00:00:00:32": {
+    "$type": "AsusClient",
+    "state": "ConnectionState.DISCONNECTED",
+    "description": {
+      "$type": "AsusClientDescription",
+      "name": "device-35",
+      "mac": "02:00:00:00:00:32",
+      "vendor": null
+    },
+    "connection": {
+      "$type": "AsusClientConnection",
+      "type": "ConnectionType.DISCONNECTED",
+      "ip_address": null,
+      "ip_method": null,
       "internet_state": null,
       "internet_mode": "InternetMode.UNKNOWN",
       "node": null,

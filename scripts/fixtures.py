@@ -25,7 +25,7 @@ import re
 import ssl
 import sys
 from collections.abc import Callable, Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import Enum
 from itertools import count
 from pathlib import Path
@@ -245,6 +245,9 @@ NAME_WORDS = frozenset(
     | {"node", "peer", "serial", "ssid"}
 )
 
+# Keys whose dict maps names to values: its keys are names too.
+NAME_MAPS = frozenset({"hostnames", "names"})
+
 _HEX = "0-9A-Fa-f"
 _MAC = re.compile(  # colon or dash separated, not inside a longer run
     rf"(?<![:-])[{_HEX}]{{2}}([:-])(?:[{_HEX}]{{2}}\1){{4}}[{_HEX}]{{2}}(?![{_HEX}:-])"
@@ -314,9 +317,10 @@ class Scrubber:
       ``redacted``; a single-label host in a URL or email -> ``device-<n>``.
     - A string under a key named like a name, host, device, node, SSID or serial ->
       ``device-<n>`` (an address there is scrubbed as an address), and so is the key
-      of a dict mapping names: under such a key, or naming its own value.
+      of a dict mapping names: under ``names``/``hostnames``, or naming its own value.
     - Anything under a key naming a secret, a user or a location -> ``redacted``,
       except booleans and nulls; so is every string in a ``clients`` list.
+    - A stored datetime keeps its instant, in UTC: a local offset says where it is.
 
     Every pattern is searched inside longer strings and in dict keys too.
     """
@@ -333,7 +337,9 @@ class Scrubber:
         if words & SECRET_WORDS or key in SECRET_KEYS:
             return self._redact(value)
         if isinstance(value, dict):
-            names = bool(words & NAME_WORDS)
+            if value.get(TAG) == "datetime":
+                return self._datetime(value)
+            names = bool(words & NAME_MAPS)
             return {
                 self._key(k, v, names): self.scrub(v, str(k)) for k, v in value.items()
             }
@@ -357,8 +363,16 @@ class Scrubber:
             return value
         return "redacted"
 
+    @staticmethod
+    def _datetime(value: dict[str, Any]) -> dict[str, Any]:
+        """The same instant in UTC: a local offset says where the router is."""
+        moment = datetime.fromisoformat(value["value"])
+        if moment.tzinfo is not None:
+            moment = moment.astimezone(UTC)
+        return {**value, "value": moment.isoformat()}
+
     def _key(self, key: Any, value: Any, names: bool) -> Any:
-        if not isinstance(key, str):
+        if not isinstance(key, str) or _INT_KEY.fullmatch(key) or _as_enum(key):
             return key
         if names or (
             isinstance(value, dict)

@@ -2,23 +2,23 @@
   "AsusVPNType.L2TP": {},
   "AsusVPNType.OPENVPN": {
     "int:1": {
-      "state": "AsusVPNC.DISCONNECTED",
+      "state": "AsusVPNC.UNKNOWN",
       "error": "AccessError.NO_ERROR"
     },
     "int:2": {
-      "state": "AsusVPNC.DISCONNECTED",
+      "state": "AsusVPNC.UNKNOWN",
       "error": "AccessError.NO_ERROR"
     },
     "int:3": {
-      "state": "AsusVPNC.DISCONNECTED",
+      "state": "AsusVPNC.UNKNOWN",
       "error": "AccessError.NO_ERROR"
     },
     "int:4": {
-      "state": "AsusVPNC.DISCONNECTED",
+      "state": "AsusVPNC.UNKNOWN",
       "error": "AccessError.NO_ERROR"
     },
     "int:5": {
-      "state": "AsusVPNC.DISCONNECTED",
+      "state": "AsusVPNC.UNKNOWN",
       "error": "AccessError.NO_ERROR"
     }
   },
@@ -26,23 +26,23 @@
   "AsusVPNType.SURFSHARK": {},
   "AsusVPNType.WIREGUARD": {
     "int:1": {
-      "state": "AsusVPNC.DISCONNECTED",
+      "state": "AsusVPNC.UNKNOWN",
       "error": "AccessError.NO_ERROR"
     },
     "int:2": {
-      "state": "AsusVPNC.DISCONNECTED",
+      "state": "AsusVPNC.UNKNOWN",
       "error": "AccessError.NO_ERROR"
     },
     "int:3": {
-      "state": "AsusVPNC.DISCONNECTED",
+      "state": "AsusVPNC.UNKNOWN",
       "error": "AccessError.NO_ERROR"
     },
     "int:4": {
-      "state": "AsusVPNC.DISCONNECTED",
+      "state": "AsusVPNC.UNKNOWN",
       "error": "AccessError.NO_ERROR"
     },
     "int:5": {
-      "state": "AsusVPNC.DISCONNECTED",
+      "state": "AsusVPNC.UNKNOWN",
       "error": "AccessError.NO_ERROR"
     }
   }

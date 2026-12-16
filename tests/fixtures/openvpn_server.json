@@ -2,23 +2,23 @@
   "int:1": {
     "unit": 1,
     "port": 1194,
-    "tls_keysize": 2048,
+    "tls_keysize": 1,
     "interface": "tun",
     "protocol": "udp",
     "advertise_dns": false,
-    "cipher": "AES-128-GCM",
-    "digest": "SHA256",
-    "compression": "no",
-    "password_only": true,
+    "cipher": "AES-128-CBC",
+    "digest": "SHA1",
+    "compression": "adaptive",
+    "password_only": false,
     "auth_mode": "redacted",
     "hmac": "-1",
-    "subnet": "198.51.100.0",
+    "subnet": "192.0.2.21",
     "netmask": "255.255.255.0",
     "dhcp": true,
-    "server_r1": "198.51.100.2",
-    "server_r2": "198.51.100.254",
-    "address": "198.51.100.1",
-    "remote_address": "198.51.100.200",
+    "server_r1": "192.0.2.22",
+    "server_r2": "192.0.2.23",
+    "address": "192.0.2.24",
+    "remote_address": "192.0.2.25",
     "allow_lan": true,
     "allow_wan": false,
     "tls_reneg": -1,
@@ -26,8 +26,11 @@
     "client_to_client": false,
     "allow_specific_clients": false,
     "clients": [
+      "redacted",
+      "redacted",
+      "redacted",
       "redacted"
     ],
-    "state": "AsusOVPNServer.DISCONNECTED"
+    "state": "AsusOVPNServer.CONNECTING"
   }
 }

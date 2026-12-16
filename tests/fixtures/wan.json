@@ -2,35 +2,33 @@
   "internet": {
     "unit": 0,
     "link": "ConnectionStatus.CONNECTED",
-    "ip_address": "203.0.113.10"
+    "ip_address": "192.0.2.1"
   },
   "int:0": {
     "auxstate": "ConnectionStatus.DISCONNECTED",
     "primary": true,
     "protocol": "IPAddressType.DHCP",
-    "real_ip": "203.0.113.10",
-    "real_ip_state": true,
+    "real_ip": "192.0.2.1",
+    "real_ip_state": null,
     "state": "ConnectionStatus.CONNECTED",
     "bstate": "ConnectionStatus.DISCONNECTED",
     "main": {
       "dns": [
-        "192.0.2.53"
+        "192.0.2.2"
       ],
-      "expires": null,
-      "gateway": "203.0.113.1",
-      "ip_address": "203.0.113.10",
-      "lease": null,
-      "mask": "255.255.255.0"
+      "expires": 43234,
+      "gateway": "192.0.2.2",
+      "ip_address": "192.0.2.1",
+      "lease": 43200,
+      "mask": "255.255.240.0"
     },
     "extra": {
-      "dns": [
-        "192.0.2.53"
-      ],
+      "dns": [],
       "expires": null,
-      "gateway": "0.0.0.0",
+      "gateway": "192.0.2.2",
       "ip_address": "0.0.0.0",
       "lease": null,
-      "mask": "255.255.255.0"
+      "mask": "0.0.0.0"
     },
     "link": "ConnectionState.CONNECTED"
   },
@@ -43,37 +41,36 @@
     "state": "ConnectionStatus.DISCONNECTED",
     "bstate": "ConnectionStatus.DISCONNECTED",
     "main": {
-      "dns": [
-        "192.0.2.53"
-      ],
+      "dns": [],
       "expires": null,
       "gateway": "0.0.0.0",
       "ip_address": "0.0.0.0",
       "lease": null,
-      "mask": "255.255.255.0"
+      "mask": "0.0.0.0"
     },
     "extra": {
-      "dns": [
-        "192.0.2.53"
-      ],
+      "dns": [],
       "expires": null,
       "gateway": "0.0.0.0",
       "ip_address": "0.0.0.0",
       "lease": null,
-      "mask": "255.255.255.0"
+      "mask": "0.0.0.0"
     },
     "link": "ConnectionState.DISCONNECTED"
   },
   "aggregation": {
     "state": false,
-    "ports": []
+    "ports": [
+      "4",
+      "0"
+    ]
   },
   "dualwan": {
     "mode": "AsusDualWAN.FAILOVER",
     "priority": [
       "wan",
-      "usb"
+      null
     ],
-    "state": true
+    "state": false
   }
 }

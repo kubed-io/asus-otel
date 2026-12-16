@@ -2,38 +2,60 @@
   "int:1": {
     "state": "AsusWireGuardServer.ON",
     "lan_access": true,
-    "address": "198.51.100.129/27",
+    "address": "192.0.2.26/32",
     "port": 51820,
     "dns": true,
-    "nat6": false,
-    "psk": true,
+    "nat6": true,
+    "psk": false,
     "keep_alive": 25,
     "private_key": "redacted",
     "public_key": "redacted",
     "clients": {
       "int:1": {
         "enabled": true,
-        "name": "device-21",
-        "address": "198.51.100.130/32",
+        "name": "device-36",
+        "address": "192.0.2.27/32",
         "allowed_ips": [
-          "198.51.100.130/32"
+          "192.0.2.27/32"
         ],
         "client_allowed_ips": [
-          "0.0.0.0/0",
-          "::/0"
+          "0.0.0.0/0"
         ],
-        "state": "ConnectionState.CONNECTED"
+        "state": "ConnectionState.DISCONNECTED"
       },
       "int:2": {
         "enabled": true,
-        "name": "device-22",
-        "address": "198.51.100.131/32",
+        "name": "device-37",
+        "address": "192.0.2.28/32",
         "allowed_ips": [
-          "198.51.100.131/32"
+          "192.0.2.28/32"
         ],
         "client_allowed_ips": [
-          "0.0.0.0/0",
-          "::/0"
+          "0.0.0.0/0"
+        ],
+        "state": "ConnectionState.CONNECTED"
+      },
+      "int:3": {
+        "enabled": true,
+        "name": "device-38",
+        "address": "192.0.2.29/32",
+        "allowed_ips": [
+          "192.0.2.29/32"
+        ],
+        "client_allowed_ips": [
+          "0.0.0.0/0"
+        ],
+        "state": "ConnectionState.CONNECTED"
+      },
+      "int:4": {
+        "enabled": true,
+        "name": "device-39",
+        "address": "192.0.2.30/32",
+        "allowed_ips": [
+          "192.0.2.30/32"
+        ],
+        "client_allowed_ips": [
+          "0.0.0.0/0"
         ],
         "state": "ConnectionState.DISCONNECTED"
       }

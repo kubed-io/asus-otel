@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import functools
+import importlib
 import ipaddress
 import json
+import pkgutil
 import re
 from datetime import datetime
+from enum import Enum
 from pathlib import Path
 from typing import Any
 
 import aiohttp
+import asusrouter
 import pytest
 from asusrouter import AsusData
 from asusrouter.error import AsusRouterAccessError, AsusRouterConnectionError
@@ -40,7 +45,9 @@ MAC_FORMS = re.compile(
     r"[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}|[0-9A-Fa-f]{4}(?:\.[0-9A-Fa-f]{4}){2}"
 )
 COLON_RUN = re.compile(r"[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*")
-DOMAIN = re.compile(r"(?:[\w-]+\.)+[a-z]{2,}")
+DOMAIN = re.compile(r"(?:[\w-]+\.)+[a-z]{2,}", re.IGNORECASE)
+# A time with a UTC offset other than zero: the offset says where the router is.
+LOCAL_TIME = re.compile(r"\d{2}:\d{2}:\d{2}(?:\.\d+)?([+-]\d{2}:\d{2})")
 AT = re.compile(r"([^\s@/:]*)@([^\s@/:]*)")
 URL_HOST = re.compile(r"://(?:[^/@\s]*@)?([^/:\s]*)")
 SECRET_WORDS = {
@@ -48,9 +55,24 @@ SECRET_WORDS = {
     *("pass", "passwd", "password", "psk", "pwd", "secret", "specific", "token"),
     *("url", "user", "username"),
 }
-NAME_WORDS = {"device", "host", "hostname", "isp", "name", "nickname", "node"}
-NAME_WORDS |= {"serial", "ssid"}
+NAME_WORDS = {"device", "host", "hostname", "hostnames", "isp", "name", "names"}
+NAME_WORDS |= {"nickname", "node", "peer", "serial", "ssid"}
+NAME_MAPS = {"hostnames", "names"}  # a dict under these keys is keyed by names
 DEVICE = re.compile(r"device-\d+")
+
+
+@functools.cache
+def _library_enums() -> frozenset[str]:
+    """Every `Class.MEMBER` AsusRouter defines, read from the library itself."""
+    names = set()
+    for info in pkgutil.walk_packages(asusrouter.__path__, "asusrouter."):
+        if info.name.endswith("__main__"):
+            continue
+        module = importlib.import_module(info.name)
+        for obj in vars(module).values():
+            if isinstance(obj, type) and issubclass(obj, Enum) and obj is not Enum:
+                names |= {f"{obj.__name__}.{member}" for member in obj.__members__}
+    return frozenset(names)
 
 
 def _key_words(key: str) -> set[str]:
@@ -116,7 +138,11 @@ def _text_hits(text: str) -> list[str]:
             if not _documentation(str(address)):
                 hits.append(run)
             break
-    hits += [d for d in DOMAIN.findall(text) if not _reserved_name(d)]
+    if text not in _library_enums():  # `PortType.WAN` is a stored enum, not a host
+        hits += [d for d in DOMAIN.findall(text) if not _reserved_name(d)]
+    hits += [
+        m[0] for m in LOCAL_TIME.finditer(text) if m[1] not in ("+00:00", "-00:00")
+    ]
     hits += [
         m[0]
         for m in AT.finditer(text)
@@ -124,6 +150,19 @@ def _text_hits(text: str) -> list[str]:
     ]
     hits += [h for h in URL_HOST.findall(text) if not _harmless_host(h)]
     return hits
+
+
+def _harmless_name(text: str) -> bool:
+    """A name a fixture may hold: already a documentation value, or not a name."""
+    if text in ("", "redacted") or re.fullmatch(r"int:-?\d+", text):
+        return True
+    if text in _library_enums() or _harmless_host(text) or MAC_FORMS.fullmatch(text):
+        return True
+    try:
+        ipaddress.ip_interface(text)
+    except ValueError:
+        return False
+    return True
 
 
 def real_values(tree: Any) -> list[str]:
@@ -137,24 +176,32 @@ def real_values(tree: Any) -> list[str]:
             found.append(f"{key}: {value!r}")
             return
         if isinstance(value, dict):
+            names = bool(_key_words(key) & NAME_MAPS)
             for k, v in value.items():
                 found.extend(_text_hits(k))
+                # the keys of a dict of names, or a key repeating its value's name
+                named = isinstance(v, dict) and any(
+                    fv == k and _key_words(str(fk)) & NAME_WORDS for fk, fv in v.items()
+                )
+                if (names or named) and not _harmless_name(k):
+                    found.append(f"{key} key: {k!r}")
                 walk(v, k, bool(_key_words(k) & SECRET_WORDS))
         elif isinstance(value, list):
             for v in value:
+                # OpenVPN's server user list holds `user>password` entries
+                if (
+                    "clients" in _key_words(key)
+                    and isinstance(v, str)
+                    and v != "redacted"
+                ):
+                    found.append(f"{key}: {v!r}")
                 walk(v, key, secret)
         elif isinstance(value, str):
             found.extend(_text_hits(value))
             if key == "id" and value not in ("", "redacted"):
                 found.append(f"id: {value!r}")
-            if _key_words(key) & NAME_WORDS and not (
-                value in ("", "redacted") or _harmless_host(value)
-            ):
-                try:
-                    ipaddress.ip_interface(value)
-                except ValueError:
-                    if not MAC_FORMS.fullmatch(value):
-                        found.append(f"{key}: {value!r}")
+            if _key_words(key) & NAME_WORDS and not _harmless_name(value):
+                found.append(f"{key}: {value!r}")
 
     walk(tree, "", False)
     return found
@@ -265,6 +312,14 @@ PROBES = {
         {"hostnames": {"laptop-alice": "10.0.0.5"}},
         ["laptop-alice", "10.0.0.5"],
     ),
+    "fields under a name-like key": (
+        {"my-device": {"ip": "10.0.0.5", "name": "laptop-alice"}},
+        ["10.0.0.5", "laptop-alice"],
+    ),
+    "local utc offset": (
+        {"datetime": {"$type": "datetime", "value": "2026-12-16T10:09:45-07:00"}},
+        ["-07:00"],
+    ),
     "dict keyed by its name": (
         {"x": {"laptop-alice": {"name": "laptop-alice"}}},
         ["laptop-alice"],
@@ -280,6 +335,21 @@ def test_scrub_leaves_no_probe_behind(probe: str):
     assert [leak for leak in leaks if leak in text] == [], text
     assert real_values(out) == [], text
     assert real_values(raw) != [], "the hygiene check must see the raw leak too"
+
+
+def test_scrub_keeps_the_instant_of_a_datetime_in_utc():
+    out = Scrubber().scrub({"$type": "datetime", "value": "2026-12-16T10:09:45-07:00"})
+    assert out == {"$type": "datetime", "value": "2026-12-16T17:09:45+00:00"}
+
+
+def test_scrub_keeps_integer_and_enum_keys_under_a_dict_of_names():
+    raw = {"names": {"int:1": "laptop-alice", "PortType.WAN": "x", "laptop-bob": 1}}
+    keys = list(Scrubber().scrub(raw)["names"])
+    assert keys[:2] == ["int:1", "PortType.WAN"]
+    assert keys[2] != "laptop-bob"
+    # a key that is itself a name does not turn its value's field names into names
+    fields = Scrubber().scrub({"my-device": {"ip": "10.0.0.5", "name": "x"}})
+    assert list(next(iter(fields.values()))) == ["ip", "name"]
 
 
 def test_scrub_raises_when_the_documentation_pool_runs_out():
