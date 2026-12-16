@@ -3,8 +3,9 @@ name: 📸 Image Builder
 # Context-driven image build, for linux/amd64 and linux/arm64 (docker-compose.yaml's x-bake):
 #   push: main          push :main + :latest
 #   workflow_dispatch   manual build (push toggle)
-#   workflow_call       called by publish.yml with a version tag — checks out
-#                       that tag and pushes :vX.Y.Z, the stable release image
+#   workflow_call       publish.yml's call, run under publish.yml's own event, with a
+#                       version tag — checks out that tag and pushes :vX.Y.Z,
+#                       the stable release image
 #
 # Deliberately NOT run on pull_request. A two-arch build is most of a pull request's
 # total wait, for a signal that almost never differs from what the merge build gives.
@@ -99,8 +100,8 @@ jobs:
         secrets: |-
           dockerhub:${{ vars.GCP_PROJECT }}/dockerhub
 
-    # GIT_TAG is the semantic bake tag: the version on a release (workflow_call),
-    # else :latest on a main build.
+    # GIT_TAG is the semantic bake tag: the version publish.yml's call passes as `tag`,
+    # else :latest on any other build.
     - name: Resolve image tag
       shell: bash
       env:
