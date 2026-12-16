@@ -80,4 +80,7 @@ not keep a dead session until its own timeout.
 `verify_ssl` from `ASUS_OTEL_VERIFY_SSL` (the library's own default is off), turns `strict_ssl` on
 and `allow_fallback` off, and verifies against `ASUS_OTEL_CA_FILE`, when set, through the SSL
 context of the connector it creates. A certificate that fails verification is a failed poll
-(COL-9), never a retry over plain HTTP or without verification.
+(COL-9), never a retry over plain HTTP or without verification. With `ASUS_OTEL_CA_FILE` set, that
+context leaves out OpenSSL's strict X.509 flag, which Python 3.13 and later turn on: a stock
+router's own CA does not mark its Basic Constraints critical, and strict mode refuses it. The chain
+and the hostname are still verified.
