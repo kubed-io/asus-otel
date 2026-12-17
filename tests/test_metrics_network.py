@@ -229,6 +229,35 @@ async def test_guest_clients_are_counted_apart(telemetry_harness, collector_over
     assert counts[("wifi_2ghz", "false")] == 1
 
 
+def odd_clients(clients: dict[str, AsusClient]) -> None:
+    """A wired client the library marks guest, and one it calls connected over nothing."""
+    clients["02:00:00:00:00:09"].connection.guest = True
+    clients["02:00:00:00:00:10"].state = ConnectionState.CONNECTED
+
+
+async def test_clients_agree_with_client_online_on_who_is_connected(
+    telemetry_harness, collector_over_fake
+):
+    """MET-11: a wired client is never a guest; connected means over a named connection."""
+    _, reader = await observed(
+        telemetry_harness,
+        collector_over_fake,
+        frozenset({"clients", "client"}),
+        readings=with_reading(AsusData.CLIENTS, odd_clients),
+    )
+
+    counts = {
+        (a["asus.connection.type"], a["asus.guest"]): v
+        for a, v in points(reader, "asus.clients.connected")
+    }
+    assert counts[("wired", "false")] == 9
+    assert ("wired", "true") not in counts
+    assert sum(counts.values()) == 16  # the recording's connected clients, no more
+    online = by(points(reader, "asus.client.online"), "asus.client.mac")
+    assert online["02:00:00:00:00:10"] == 0
+    assert sum(online.values()) == 16
+
+
 async def test_client_group_is_off_by_default_and_per_mac_when_on(
     telemetry_harness, collector_over_fake
 ):

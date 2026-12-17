@@ -36,11 +36,17 @@ dependencies = [
   # The session handed to AsusRouter, and the health endpoint. asusrouter brings
   # it; it is named because the code imports it.
   "aiohttp>=3.14,<4",
+  # The meter and logger interfaces the instruments and events are written against.
+  # The SDK brings it; it is named because the code imports it.
+  "opentelemetry-api>=1.46.1,<2",
   # Meters, the logger provider and the resource, configured by hand (PKG-12).
   "opentelemetry-sdk>=1.46.1,<2",
   # OTLP/JSON over HTTP: no protobuf, and urllib3 is already in the tree. It pins
   # the SDK to its own release, so renovate.json moves every opentelemetry-* together.
   "opentelemetry-exporter-otlp-json-http>=0.67b1,<1",
+  # The settings' field types, validators and errors. pydantic-settings brings it;
+  # it is named because the code imports it.
+  "pydantic>=2.12,<3",
   # Every ASUS_OTEL_* setting and its validation.
   "pydantic-settings>=2.16,<3",
 ]

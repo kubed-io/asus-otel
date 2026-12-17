@@ -49,10 +49,10 @@ and `.github/CODEOWNERS` (every path owned by the maintainer, as in hotline).
 
 ## CI
 
-**REPO-8.** The workflows are quick-mcp's set plus hotline's `image.yml`: `pr.yml`,
-`lint.yml`, `test.yml`, `package.yml`, `quality.yml`, `publish.yml`, `renovate.yml`,
-`pr-labels.yml`, `image.yml`, and the agent workflows `agent-issue.yml`, `agent-pr.yml` and `agent-review.yml`, which call
-`kubed-io/actions`. There is no `wiki.yml`.
+**REPO-8.** The workflows are quick-mcp's set plus hotline's `image.yml`: `pr.yml`, `lint.yml`,
+`test.yml`, `package.yml`, `quality.yml`, `publish.yml`, `renovate.yml`, `pr-labels.yml`,
+`image.yml`, and the agent workflows `agent-issue.yml`, `agent-pr.yml` and `agent-review.yml`, which
+call `kubed-io/actions`. There is no `wiki.yml`.
 
 **REPO-9.** `pr.yml` runs PR Tasks (assign, changelog check), Lint, Test and Package,
 and drafts run none of them. Test runs the floor and the newest interpreter on a pull request,

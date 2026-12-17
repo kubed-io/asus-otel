@@ -68,6 +68,7 @@ class Watched:
         self.fake = fake
         self.clock = clock
         self.seen: list[list[Event]] = []
+        self._failing: list[Step] = []
         collector.subscribe(
             lambda snapshot: self.seen.append(detector.observe(snapshot))
         )
@@ -76,6 +77,9 @@ class Watched:
         """Poll `after` seconds later on the collector's clock."""
         self.clock.now += after
         await self.collector.poll_once()
+        # a poll stops reading once the router stops answering (COL-9): drop the rest
+        self.fake.script = [s for s in self.fake.script if s not in self._failing]
+        self._failing = []
         return self.seen[-1]
 
     def edit(self, category: AsusData, change: Callable[[Any], None]) -> None:
@@ -86,8 +90,11 @@ class Watched:
 
     def fail_next_poll(self) -> None:
         """Every read of the next poll fails, so its snapshot is down with no readings."""
-        for category in self.collector.supported:
-            self.fake.script.append(Step("async_get_data", category, "error"))
+        self._failing = [
+            Step("async_get_data", category, "error")
+            for category in self.collector.supported
+        ]
+        self.fake.script.extend(self._failing)
 
 
 async def watched(
@@ -472,6 +479,18 @@ async def test_client_events_only_when_enabled(collector_over_fake):
         "asus.client.ip": "192.0.2.3",
         "asus.connection.type": "wifi_2ghz",
     }
+
+
+async def test_a_client_connected_over_nothing_raises_no_event(collector_over_fake):
+    """It is not connected for asus.clients.connected either (MET-11): one rule for both."""
+    run = await watched(collector_over_fake, ("clients",), ASUS_OTEL_CLIENT_EVENTS="1")
+    await run.poll()
+
+    def connected_over_nothing(clients: Any) -> None:
+        clients["02:00:00:00:00:10"].state = ConnectionState.CONNECTED
+
+    run.edit(AsusData.CLIENTS, connected_over_nothing)
+    assert await run.poll() == []
 
 
 # EVT-9

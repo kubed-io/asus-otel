@@ -19,7 +19,7 @@ from typing import Any
 import aiohttp
 import pytest
 from asusrouter import AsusData
-from asusrouter.error import AsusRouterAccessError
+from asusrouter.error import AsusRouterAccessError, AsusRouterConnectionError
 from asusrouter.modules.endpoint.error import AccessError
 from opentelemetry.sdk.logs.export import InMemoryLogRecordExporter
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
@@ -236,6 +236,8 @@ async def test_check_prints_each_group_and_exports_nothing(
         assert re.search(rf"^{group}\s+(supported|unsupported)\b", text, re.M), group
     assert re.search(r"^temperature\s+unsupported\b", text, re.M)
     assert re.search(r"^router\s+supported\b", text, re.M)
+    assert re.search(r"asus\.router\.up 1$", text, re.M)  # a unitless gauge: no suffix
+    assert not re.search(r"[ \t]$", text, re.M)
     # every category is read once, the client group's too, and the session ends
     assert routers.count("async_get_data") == len(
         {c for categories in GROUPS.values() for c in categories}
@@ -324,6 +326,53 @@ async def test_run_exports_metrics_and_events_through_its_providers():
     stop.set()
     assert await asyncio.wait_for(task, 10) == 0
     assert order == ["log flush", "log shutdown", "meter shutdown"]
+
+
+async def status(s: Settings, path: str) -> int:
+    async with (
+        aiohttp.ClientSession() as session,
+        session.get(f"http://127.0.0.1:{s.health_port}{path}") as response,
+    ):
+        return response.status
+
+
+async def test_a_router_down_at_start_is_live_but_not_ready_until_it_answers():
+    """Review Focus 1: the process starts, serves liveness and reports the router down
+    while it cannot log in, then logs in at the next poll and becomes ready."""
+    s = settings()
+    telemetry, reader = in_memory(s, [], InMemoryLogRecordExporter())
+    down = Step("async_connect", outcome="error", error=AsusRouterConnectionError())
+    routers = Routers([down])
+    stop = asyncio.Event()
+    polled: asyncio.Queue[None] = asyncio.Queue()
+    go = asyncio.Event()
+
+    async def between_polls(_seconds: float) -> None:
+        polled.put_nowait(None)
+        await go.wait()
+        go.clear()
+
+    task = asyncio.create_task(
+        run(
+            s,
+            router_factory=routers,
+            telemetry=telemetry,
+            stop=stop,
+            sleep=between_polls,
+        )
+    )
+    await asyncio.wait_for(polled.get(), 5)  # the first poll: no login
+    assert await status(s, "/health") == 200
+    assert await status(s, "/ready") == 503
+    assert points(reader, "asus.router.up") == [({}, 0)]
+
+    go.set()
+    await asyncio.wait_for(polled.get(), 5)  # the next poll logs in and reads
+    assert await status(s, "/ready") == 200
+    assert points(reader, "asus.router.up") == [({}, 1)]
+    assert routers.count("async_connect") == 2
+    stop.set()
+    assert await asyncio.wait_for(task, 10) == 0
 
 
 async def test_sigterm_disconnects_flushes_and_exits_zero_within_ten_seconds():

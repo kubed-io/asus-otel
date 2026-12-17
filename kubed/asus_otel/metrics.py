@@ -384,7 +384,18 @@ def clients(snapshot: Snapshot) -> list[AsusClient]:
 
 
 def is_connected(client: AsusClient) -> bool:
-    return client.state is ConnectionState.CONNECTED
+    """Connected, over a connection MET-11 names: a client the library calls connected
+    with no such connection is not counted, observed online or announced as joining."""
+    over = connection_type(client)
+    connected = client.state is ConnectionState.CONNECTED
+    return connected and over not in (None, "disconnected")
+
+
+def is_guest(client: AsusClient) -> bool:
+    """On a guest network: never a wired client (MET-11), whatever the library says."""
+    return connection_type(client) != "wired" and (
+        getattr(client.connection, "guest", None) is True
+    )
 
 
 def clients_connected(snapshot: Snapshot) -> list[Point]:
@@ -401,8 +412,8 @@ def clients_connected(snapshot: Snapshot) -> list[Point]:
                 counts[(name, guest)] = 0
     for client in found:
         name = connection_type(client)
-        if is_connected(client) and name not in (None, "disconnected"):
-            guest = "true" if getattr(client.connection, "guest", None) else "false"
+        if is_connected(client) and name is not None:
+            guest = "true" if is_guest(client) else "false"
             counts[(name, guest)] = counts.get((name, guest), 0) + 1
     return [
         (count, {"asus.connection.type": name, "asus.guest": guest})
@@ -546,12 +557,13 @@ def speedtest_timestamp(snapshot: Snapshot) -> list[Point]:
     return [(moment.timestamp(), {})]
 
 
+# a boolean or info gauge has no unit, so no exporter suffixes its name (MET-3)
 INSTRUMENTS: tuple[Instrument, ...] = (
     Instrument(
         "router",
         "asus.router.up",
         "gauge",
-        "1",
+        "",
         "1 when the last poll logged in and read at least one category",
         router_up,
     ),
@@ -559,7 +571,7 @@ INSTRUMENTS: tuple[Instrument, ...] = (
         "router",
         "asus.router.info",
         "gauge",
-        "1",
+        "",
         "The router's model and firmware",
         router_info,
     ),
@@ -567,7 +579,7 @@ INSTRUMENTS: tuple[Instrument, ...] = (
         "router",
         "asus.firmware.update_available",
         "gauge",
-        "1",
+        "",
         "1 when the router offers a firmware update",
         firmware_update_available,
     ),
@@ -637,7 +649,7 @@ INSTRUMENTS: tuple[Instrument, ...] = (
         "wan",
         "asus.wan.connected",
         "gauge",
-        "1",
+        "",
         "1 when the WAN unit is connected",
         wan_connected,
     ),
@@ -645,12 +657,12 @@ INSTRUMENTS: tuple[Instrument, ...] = (
         "wan",
         "asus.wan.info",
         "gauge",
-        "1",
+        "",
         "The WAN unit's address, gateway and protocol",
         wan_info,
     ),
     Instrument(
-        "ports", "asus.port.up", "gauge", "1", "1 when the port has a link", port_up
+        "ports", "asus.port.up", "gauge", "", "1 when the port has a link", port_up
     ),
     Instrument(
         "ports",
@@ -672,7 +684,7 @@ INSTRUMENTS: tuple[Instrument, ...] = (
         "client",
         "asus.client.online",
         "gauge",
-        "1",
+        "",
         "1 when the client is connected",
         client_online,
     ),
@@ -684,7 +696,7 @@ INSTRUMENTS: tuple[Instrument, ...] = (
         "A connected wireless client's signal strength",
         client_rssi,
     ),
-    Instrument("vpn", "asus.vpn.up", "gauge", "1", "1 when the VPN unit is up", vpn_up),
+    Instrument("vpn", "asus.vpn.up", "gauge", "", "1 when the VPN unit is up", vpn_up),
     Instrument(
         "speedtest",
         "asus.speedtest.download",

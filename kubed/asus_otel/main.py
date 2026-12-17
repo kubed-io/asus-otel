@@ -323,7 +323,7 @@ def _shown(value: Any) -> str:
 
 
 def _unit(unit: str) -> str:
-    return "" if unit == "1" else " " + unit.strip("{}")
+    return "" if unit in ("", "1") else " " + unit.strip("{}")
 
 
 def _summary(instrument: Instrument, snapshot: Snapshot) -> str | None:

@@ -22,6 +22,7 @@ from asusrouter import AsusData, AsusRouter
 from asusrouter.connection_config import ARConnectionConfigKey
 from asusrouter.error import (
     AsusRouterAccessError,
+    AsusRouterConnectionError,
     AsusRouterError,
     AsusRouterNotImplementedError,
     AsusRouterSSLCertificateError,
@@ -45,6 +46,16 @@ CLOCK_SLACK = 0.1
 REFUSALS = frozenset(
     {AccessError.CREDENTIALS, AccessError.TRY_AGAIN, AccessError.CAPTCHA}
 )
+# what a read that never reached the router ends with, by error_type() (COL-9)
+UNREACHABLE = frozenset(
+    {
+        AsusRouterConnectionError.__name__,
+        AsusRouterTimeoutError.__name__,
+        TimeoutError.__name__,
+    }
+)
+# reads in a row that failed so before a poll gives up on the router (COL-9)
+UNREACHABLE_READS = 2
 # empty until a speed test has run: only "not implemented" retires it (COL-8)
 MAY_BE_EMPTY = frozenset({AsusData.SPEEDTEST_RESULT})
 # where the library's own coroutines are compiled from
@@ -174,9 +185,14 @@ def error_type(exc: BaseException) -> str:
 
 
 def refused(exc: BaseException) -> bool:
-    """COL-10: the router said no (credentials, lockout, captcha), not a certificate."""
-    return isinstance(exc, AsusRouterAccessError) and error_type(exc) != (
-        AsusRouterSSLCertificateError.__name__
+    """COL-10: the router said no (credentials, lockout, captcha), not a certificate.
+
+    It needs the reason: a bare non-200, at login or on a data endpoint, is no refusal.
+    """
+    return (
+        isinstance(exc, AsusRouterAccessError)
+        and error_type(exc) != AsusRouterSSLCertificateError.__name__
+        and _reason(exc) in REFUSALS
     )
 
 
@@ -439,6 +455,7 @@ class Collector:
         read_at: dict[AsusData, float],
         started: float,
     ) -> None:
+        unreachable = 0
         for category in [c for c in self._categories if c in self._supported]:
             outcome, reading, exc = await self._read(category)
             retire = outcome is ReadOutcome.UNSUPPORTED and (
@@ -458,11 +475,21 @@ class Collector:
             if outcome is ReadOutcome.OK or retire:
                 # the start probe ends on an answer, not on an error (COL-8)
                 self._unread.discard(category)
-            if exc is not None and refused(exc) and _reason(exc) in REFUSALS:
+            if exc is not None and refused(exc):
                 # the library's own re-login was refused: stop before it tries again;
                 # a data endpoint's bare non-200 is that read's failure alone
                 self._logged_in = False
                 self._login_failed(exc, started)
+                return
+            kind = None if exc is None else error_type(exc)
+            unreachable = unreachable + 1 if kind in UNREACHABLE else 0
+            if unreachable == UNREACHABLE_READS:
+                # the router stopped answering: end the poll rather than wait out every
+                # category, and log in again (once, bounded) next poll (COL-9)
+                self._logged_in = False
+                level = logging.WARNING if kind != self._failing else logging.DEBUG
+                log.log(level, "router stopped answering: %s", kind)
+                self._failing = kind
                 return
 
     def _group_of(self, category: AsusData) -> str:

@@ -17,16 +17,19 @@ resource it is reported under. This area covers `kubed.asus_otel.metrics`.
 enabled (CFG-7). The groups are `router`, `system`, `temperature`, `traffic`, `wan`, `ports`,
 `clients`, `client`, `vpn` and `speedtest`. The `router` group is always on.
 
-**MET-2.** Everything is reported under one resource: `service.name` (default
-`asus-otel`), `service.version`, `service.instance.id`, and `host.name` set to
-`ASUS_OTEL_NAME` (CFG-3), plus whatever `OTEL_RESOURCE_ATTRIBUTES` adds.
+**MET-2.** Everything is reported under one resource: `service.name`,
+`service.version`, `service.instance.id`, and `host.name` set to `ASUS_OTEL_NAME` (CFG-3), plus
+whatever `OTEL_RESOURCE_ATTRIBUTES` adds. `service.name` is `OTEL_SERVICE_NAME`, else the one
+`OTEL_RESOURCE_ATTRIBUTES` names, else `asus-otel`.
 
 **MET-3.** A name follows the OpenTelemetry semantic conventions where they define the
 measurement (`system.*`, `hw.*`), using the convention's units and attribute names; everything else
 is under `asus.`. The builder checks each `system.*` and `hw.*` name against the semantic
 conventions release the SDK pins, and moves a name the conventions do not define to `asus.`.
 Prometheus, receiving OTLP, renames them (`asus.wan.connected` becomes `asus_wan_connected`, a unit
-adds a suffix); the README shows the Prometheus names a dashboard queries.
+adds a suffix); the README shows the Prometheus names a dashboard queries. A boolean or info gauge
+has no unit, so its Prometheus name carries no suffix; `system.cpu.utilization` keeps the
+convention's `1`, a ratio.
 
 **MET-4.** Gauges are observable instruments whose callbacks read the latest snapshot
 (COL-5). Byte totals the router counts are observable counters, cumulative, as the router reports
@@ -38,10 +41,14 @@ them. A value the snapshot lacks is not observed (COL-6).
 
 | Name | Kind | Unit | Attributes | From |
 |---|---|---|---|---|
-| `asus.router.up` | gauge | 1 | | 1 when the last poll logged in and read at least one category, else 0 |
-| `asus.router.info` | gauge, always 1 | 1 | `asus.router.model`, `asus.firmware.version` | identity, firmware |
-| `asus.firmware.update_available` | gauge | 1 | `asus.firmware.version` (the available one) | firmware |
+| `asus.router.up` | gauge | none | | 1 when the last poll read a category, else 0 |
+| `asus.router.info` | info gauge | none | `asus.router.model`, `asus.firmware.version` | firmware |
+| `asus.firmware.update_available` | gauge | none | `asus.firmware.version` | firmware |
 | `system.uptime` | gauge | s | | boot time |
+
+An info gauge is always 1: its attributes carry the values. A poll reads a category only after it
+has logged in. `asus.router.info`'s model comes from the
+router's identity. `asus.firmware.update_available` carries the version on offer.
 
 **MET-6.** The `system` group:
 
@@ -52,13 +59,13 @@ them. A value the snapshot lacks is not observed (COL-6).
 | `system.memory.limit` | updowncounter | By | | ram |
 | `asus.system.load_average` | gauge | 1 | `asus.period` (`1m`, `5m`, `15m`) | sysinfo |
 | `asus.system.connections` | gauge | {connection} | `asus.state` (`active`, `total`) | sysinfo |
-| `asus.storage.usage` | gauge | By | `asus.storage` (`jffs`, `nvram`), `asus.state` (`used`, `free`) | sysinfo |
+| `asus.storage.usage` | gauge | By | `asus.storage`, `asus.state` (`used`, `free`) | sysinfo |
 
 The two memory instruments take the convention's kind. `ram` reports used and free, used being
 total less free; it has no cached or buffers figure, and the convention retires those states.
 Reporting `system.memory.state=free` is a deliberate deviation from the convention, which retires
-`free` for `available`: the router reports `mem_free` and no MemAvailable, and `used` includes the page
-cache, so `free` is the only honest second state.
+`free` for `available`: the router reports `mem_free` and no MemAvailable, and `used` includes the
+page cache, so `free` is the only honest second state. `asus.storage` is `jffs` or `nvram`.
 `cpu` has a core's utilization from the library's second reading on. `sysinfo` states JFFS free,
 JFFS used only before firmware 388.7, and NVRAM used but never NVRAM free.
 
@@ -79,8 +86,11 @@ counts traffic more than once: pick one interface.
 
 | Name | Kind | Unit | Attributes |
 |---|---|---|---|
-| `asus.wan.connected` | gauge | 1 | `asus.wan.unit` |
-| `asus.wan.info` | gauge, always 1 | 1 | `asus.wan.unit`, `asus.wan.ip`, `asus.wan.real_ip`, `asus.wan.gateway`, `asus.wan.protocol` |
+| `asus.wan.connected` | gauge | none | `asus.wan.unit` |
+| `asus.wan.info` | info gauge | none | `asus.wan.unit`, and the four below |
+
+`asus.wan.info` also carries `asus.wan.ip`, `asus.wan.real_ip`, `asus.wan.gateway` and
+`asus.wan.protocol`.
 
 `asus.wan.ip` is the address the router's WAN holds; behind an upstream failover modem that passes
 the active uplink's address through, it changes on a failover. `asus.wan.real_ip` is the router's
@@ -96,7 +106,7 @@ carries only its protocol. The reading's `internet` and `dualwan` sections are n
 
 | Name | Kind | Unit |
 |---|---|---|
-| `asus.port.up` | gauge | 1 |
+| `asus.port.up` | gauge | none |
 | `asus.port.link_rate` | gauge | bit/s |
 
 The library reports each rate in Mbit/s, so the value is multiplied by 1e6; a port with no link is
@@ -105,19 +115,21 @@ text. USB ports are not Ethernet ports and are not observed.
 
 **MET-11.** The `clients` group: `asus.clients.connected`, a gauge in `{client}`, with
 `asus.connection.type` (`wired`, `wifi_2ghz`, `wifi_5ghz`, `wifi_5ghz2`, `wifi_6ghz`) and
-`asus.guest` (`true`, `false`). Only clients whose state is connected count. Every type and guest
-pair is observed, 0 when empty, so a series does not vanish when its last client leaves; a wired
-client is never a guest.
+`asus.guest` (`true`, `false`). Only connected clients count: a client is connected when the
+router says so over one of those connection types, and the same rule decides `asus.client.online`
+and the client events (EVT-8). Every type and guest pair is observed, 0 when empty, so a series
+does not vanish when its last client leaves. A wired client is never a guest, whatever the library
+reports.
 
 **MET-12.** The `client` group, off by default because it is one series per device:
-`asus.client.online` (gauge) and `asus.client.rssi` (gauge, `dBm`, wireless clients only), each with
-`asus.client.mac` and `asus.client.name`; `asus.client.rssi` also carries `asus.connection.type`.
-`asus.client.online` covers every client the router remembers, 1 when connected and 0 when not, and
-carries no connection type, so a client that goes offline keeps the same series. A client with no
-name is observed without `asus.client.name`. `asus.client.rssi` observes only connected wireless
-clients.
+`asus.client.online` (gauge, no unit) and `asus.client.rssi` (gauge, `dBm`, wireless clients only),
+each with `asus.client.mac` and `asus.client.name`; `asus.client.rssi` also carries
+`asus.connection.type`. `asus.client.online` covers every client the router remembers, 1 when
+connected and 0 when not, and carries no connection type, so a client that goes offline keeps the
+same series. A client with no name is observed without `asus.client.name`. `asus.client.rssi`
+observes only connected wireless clients.
 
-**MET-13.** The `vpn` group: `asus.vpn.up`, a gauge, with `asus.vpn.type`
+**MET-13.** The `vpn` group: `asus.vpn.up`, a gauge with no unit, with `asus.vpn.type`
 (`openvpn_client`, `openvpn_server`, `wireguard_client`, `wireguard_server`, `vpnc`) and
 `asus.vpn.unit`, for each configured unit.
 

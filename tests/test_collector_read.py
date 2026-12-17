@@ -14,6 +14,7 @@ import aiohttp
 import pytest
 from asusrouter import AsusData
 from asusrouter.error import (
+    AsusRouterAccessError,
     AsusRouterNotImplementedError,
     AsusRouterSSLCertificateError,
 )
@@ -177,12 +178,17 @@ async def test_certificate_failure_is_a_failed_poll_not_a_downgrade(build: Build
 
 
 async def test_snapshot_up_needs_a_login_and_one_category(build: Build):
+    # a data endpoint's non-200: the router answers, so the poll reads every category
+    status_500 = AsusRouterAccessError("Cannot access x, status 500")
     every_read_fails = [
-        Step("async_get_data", c, "error") for c in categories_for(SETTINGS.categories)
+        Step("async_get_data", c, "error", status_500)
+        for c in categories_for(SETTINGS.categories)
     ]
-    collector, _, _ = build(script=every_read_fails)
+    collector, _, reads = build(script=every_read_fails)
     await collector.start()
-    assert (await collector.poll_once()).up is False  # logged in, read nothing
+    first = await collector.poll_once()
+    assert first.up is False  # logged in, read nothing
+    assert reads.outcomes().keys() == set(categories_for(SETTINGS.categories))
     second = await collector.poll_once()
     assert second.up is True
     assert second.model == "GT-AX11000"

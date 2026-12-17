@@ -21,7 +21,7 @@ from asusrouter.error import (
 )
 from asusrouter.modules.endpoint.error import AccessError
 
-from kubed.asus_otel.collector import Collector, Snapshot
+from kubed.asus_otel.collector import GRACE, Collector, Snapshot
 from kubed.asus_otel.config import Settings, load_settings
 from tests.fake_router import FakeAsusRouter, Reads, Step, fixtures
 
@@ -517,6 +517,105 @@ async def test_a_non_200_data_read_fails_only_its_category(rig: Make):
     assert len(r.connects) == 1  # the login held
     assert r.data_calls(AsusData.CPU) == 2
     assert gaps(r.starts) == [30.0]
+
+
+QUICK = SETTINGS.model_copy(update={"timeout": 0.05})
+HANG = 5.0  # a hang the bound misses lasts this long
+
+
+def polled_reads(r: Rig, since: int) -> list[AsusData]:
+    return [c[1] for c in r.fake.calls[since:] if c[0] == "async_get_data"]
+
+
+async def test_a_router_that_stops_answering_ends_the_poll_and_logs_in_once(
+    rig: Make, caplog: pytest.LogCaptureFixture
+):
+    """Ruling 40: two unanswered reads in a row end the poll; the next one logs in once."""
+    caplog.set_level(logging.DEBUG, LOGGER)
+    r = rig(settings=QUICK)
+    await r.collector.start()
+    assert (await r.collector.poll_once()).up
+
+    every_read = len(r.collector.supported)
+    r.fake.script = [Step("async_get_data", delay=HANG)] * every_read
+    r.fake.script += [Step("async_connect", delay=HANG)]
+    calls = len(r.fake.calls)
+    started = time.monotonic()
+    outage = await r.collector.poll_once()
+
+    assert time.monotonic() - started < 2 * (QUICK.timeout + GRACE)
+    assert len(polled_reads(r, calls)) == 2
+    assert outage.up is False and r.collector.latest is outage
+    assert outage.readings == {}
+    stopped = [rec for rec in caplog.records if "stopped answering" in rec.getMessage()]
+    assert [rec.levelno for rec in stopped] == [logging.WARNING]
+
+    calls = len(r.fake.calls)
+    started = time.monotonic()
+    next_poll = await r.collector.poll_once()  # one login, bounded, and no reads
+
+    assert time.monotonic() - started < QUICK.timeout + GRACE + 0.5
+    assert r.fake.calls[calls:] == [("async_connect",)]
+    assert next_poll.up is False
+    assert r.collector.consecutive_failures == 2
+
+    r.fake.script.clear()  # the router answers again
+    assert (await r.collector.poll_once()).up
+    assert len(r.connects) == 3
+
+
+async def test_a_slow_category_between_answers_does_not_end_the_poll(rig: Make):
+    """Ruling 40: one slow endpoint never marks the router down."""
+    r = rig(
+        settings=QUICK,
+        script=[
+            Step("async_get_data", AsusData.CPU, delay=HANG),
+            Step("async_get_data", AsusData.TEMPERATURE, delay=HANG),
+        ],
+    )
+    await r.run(until=lambda r: len(r.snapshots) == 2)
+
+    first = r.snapshots[0]
+    assert first.up
+    assert AsusData.CPU not in first.readings
+    assert AsusData.TEMPERATURE not in first.readings
+    assert set(first.readings) == set(r.collector.supported) - {
+        AsusData.CPU,
+        AsusData.TEMPERATURE,
+    }
+    assert AsusData.SPEEDTEST_RESULT in r.reads.outcomes()  # read to the end
+    assert len(r.connects) == 1  # the login held
+
+
+def http_503() -> AsusRouterAccessError:
+    """A login the router answers 503, raised the way connection.py raises it."""
+    try:
+        try:
+            raise AsusRouterAccessError("Cannot access login.cgi, status 503")
+        except AsusRouterAccessError as inner:
+            raise AsusRouterAccessError(
+                "Cannot access login.cgi. Failed in `async_connect`"
+            ) from inner
+    except AsusRouterAccessError as exc:
+        return exc
+
+
+async def test_a_non_200_login_is_retried_every_interval_not_refused(
+    rig: Make, caplog: pytest.LogCaptureFixture
+):
+    """Ruling 41: without the router's reason, an access error is no refusal."""
+    caplog.set_level(logging.DEBUG, LOGGER)
+    r = rig(script=[Step("async_connect", outcome="error", error=http_503())] * 4)
+    await r.run(until=lambda r: len(r.connects) == 5)
+
+    assert gaps(r.connects) == [30.0] * 4  # no backoff
+    assert r.reads.login_failures == ["AsusRouterAccessError"] * 4
+    assert not [rec for rec in caplog.records if "refused" in rec.getMessage()]
+    warnings = [
+        rec.getMessage() for rec in caplog.records if rec.levelno == logging.WARNING
+    ]
+    assert warnings == ["login failed: AsusRouterAccessError"]  # once for the streak
+    assert r.snapshots[-1].up
 
 
 async def test_an_empty_speed_test_is_read_until_one_has_run(

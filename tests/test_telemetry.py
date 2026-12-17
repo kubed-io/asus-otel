@@ -81,6 +81,21 @@ def test_service_name_comes_from_the_sdk_variable(
     assert build_resource(settings()).attributes["service.name"] == "gateway-metrics"
 
 
+def test_service_name_comes_from_the_resource_variable_too(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """MET-2: OTEL_RESOURCE_ATTRIBUTES adds; only OTEL_SERVICE_NAME outranks it."""
+    monkeypatch.setenv("OTEL_RESOURCE_ATTRIBUTES", "service.name=edge-metrics")
+    assert build_resource(settings()).attributes["service.name"] == "edge-metrics"
+
+    monkeypatch.setenv("OTEL_SERVICE_NAME", "gateway-metrics")
+    assert build_resource(settings()).attributes["service.name"] == "gateway-metrics"
+
+    monkeypatch.setenv("OTEL_RESOURCE_ATTRIBUTES", "service.name=")
+    monkeypatch.delenv("OTEL_SERVICE_NAME")
+    assert build_resource(settings()).attributes["service.name"] == "asus-otel"
+
+
 def test_otel_resource_attributes_are_merged(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(
         "OTEL_RESOURCE_ATTRIBUTES", "deployment.environment=lab,host.name=pod-host"

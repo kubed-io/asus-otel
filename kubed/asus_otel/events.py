@@ -385,9 +385,8 @@ class EventDetector:
                     attributes[key] = value
             who = where.get("name") or mac
             if now:
-                over = where.get("type") or "an unknown connection"
                 name = "asus.client.connected"
-                body = f"{who} connected to {self._router} over {over}."
+                body = f"{who} connected to {self._router} over {where['type']}."
             else:
                 name = "asus.client.disconnected"
                 body = f"{who} disconnected from {self._router}."

@@ -18,6 +18,7 @@ from opentelemetry.sdk.metrics.export import (
 )
 
 from kubed.asus_otel.collector import Collector
+from kubed.asus_otel.groups import ALL_GROUPS
 from kubed.asus_otel.metrics import PollInstruments, register_observables
 from scripts.fixtures import from_json
 from tests.conftest import Harness, MakeCollector, collect, points
@@ -70,6 +71,30 @@ def with_reading(category: AsusData, edit: Any) -> dict[AsusData, Any]:
     return {category: reading}
 
 
+# MET-3: units
+
+UNITLESS = {
+    "asus.router.up",
+    "asus.router.info",
+    "asus.firmware.update_available",
+    "asus.wan.connected",
+    "asus.wan.info",
+    "asus.port.up",
+    "asus.vpn.up",
+    "asus.client.online",
+}
+
+
+async def test_boolean_and_info_gauges_have_no_unit(
+    telemetry_harness: Harness, collector_over_fake
+):
+    """Ruling 43: no unit, so Prometheus adds no `_ratio` (CPU utilization keeps its `1`)."""
+    _, reader = await observed(telemetry_harness, collector_over_fake, ALL_GROUPS)
+
+    units = {name: metric.unit for name, metric in collect(reader).items()}
+    assert {name: units[name] for name in UNITLESS} == dict.fromkeys(UNITLESS, "")
+
+
 # MET-5: router
 
 
@@ -85,7 +110,7 @@ async def test_router_up_follows_the_last_poll(
 
     await collector.poll_once()  # the login fails: nothing read
     assert points(reader, "asus.router.up") == [({}, 0)]
-    assert shape(reader, "asus.router.up") == ("gauge", "1", None)
+    assert shape(reader, "asus.router.up") == ("gauge", "", None)
 
     await collector.poll_once()  # logged in again
     assert points(reader, "asus.router.up") == [({}, 1)]
@@ -105,7 +130,7 @@ async def test_router_info_carries_model_and_firmware(
             1,
         )
     ]
-    assert shape(reader, "asus.router.info") == ("gauge", "1", None)
+    assert shape(reader, "asus.router.info") == ("gauge", "", None)
 
 
 async def test_firmware_update_available_is_zero_without_an_update(
@@ -115,7 +140,7 @@ async def test_firmware_update_available_is_zero_without_an_update(
 
     # the recorded router: state false, nothing available
     assert points(reader, "asus.firmware.update_available") == [({}, 0)]
-    assert shape(reader, "asus.firmware.update_available") == ("gauge", "1", None)
+    assert shape(reader, "asus.firmware.update_available") == ("gauge", "", None)
 
 
 async def test_firmware_update_available_names_the_available_version(

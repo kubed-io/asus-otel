@@ -21,7 +21,7 @@ from opentelemetry.sdk.logs import LoggerProvider, LogRecordProcessor
 from opentelemetry.sdk.logs.export import BatchLogRecordProcessor
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import MetricReader, PeriodicExportingMetricReader
-from opentelemetry.sdk.resources import Resource
+from opentelemetry.sdk.resources import OTELResourceDetector, Resource
 
 from kubed.asus_otel import __version__
 from kubed.asus_otel.config import Settings
@@ -32,7 +32,12 @@ DEFAULT_SERVICE_NAME = "asus-otel"
 
 
 def _service_name() -> str:
-    return os.environ.get("OTEL_SERVICE_NAME") or DEFAULT_SERVICE_NAME
+    """`OTEL_SERVICE_NAME`, then `OTEL_RESOURCE_ATTRIBUTES`, then asus-otel (MET-2).
+
+    The SDK's own detector reads both variables, in that order.
+    """
+    detected = OTELResourceDetector().detect().attributes.get("service.name")
+    return str(detected) if detected else DEFAULT_SERVICE_NAME
 
 
 def build_resource(settings: Settings) -> Resource:

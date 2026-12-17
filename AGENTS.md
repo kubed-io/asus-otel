@@ -49,8 +49,8 @@ OTLP/JSON. It ships as the multi-architecture image `kubed/asus-otel`; nothing g
 - **The collector only reads.** On `AsusRouter`, only `async_connect`, `async_get_identity`,
   `async_get_data` and `async_disconnect` are called: no action, setting, service or reboot.
 - **The runtime dependencies are exactly PKG-6's table**: `asusrouter`, `aiohttp`,
-  `opentelemetry-sdk`, `opentelemetry-exporter-otlp-json-http` and `pydantic-settings`, with
-  `pyroscope-io` in the `profiles` extra. Nothing else is imported at runtime but the standard
+  `opentelemetry-api`, `opentelemetry-sdk`, `opentelemetry-exporter-otlp-json-http`, `pydantic`
+  and `pydantic-settings`, with `pyroscope-io` in the `profiles` extra. Nothing else is imported at runtime but the standard
   library, and nothing that only arrives transitively.
 - **Every setting is `ASUS_OTEL_*`.** OpenTelemetry reads only its own `OTEL_*` variables; asus-otel
   gives none of them a second name.
@@ -62,9 +62,12 @@ OTLP/JSON. It ships as the multi-architecture image `kubed/asus-otel`; nothing g
   credential or 1Password reference in a file, a commit message or a PR. Examples use
   `router.example.com`, `192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32` and
   MACs starting `02:`. `CODEOWNERS` is the one place a handle lives.
-- **Router credentials reach a process only through `op run --env-file <file>`**, the file holding
-  `op://` references and living outside the repository. Nothing prints, logs or reads them back:
-  no `env`, `set -x`, `op read`, or echo of an `ASUS_OTEL_PASSWORD*` value.
+- **Router credentials are never written down.** Production mounts a Secret file and points
+  `ASUS_OTEL_PASSWORD_FILE` at it (CFG-3). In local development, the convention is a secret
+  manager's run wrapper that injects the `ASUS_OTEL_*` variables from references kept outside the
+  repository, so the value never lands in a file, a shell history or a transcript. Nothing prints,
+  logs or reads them back: no `env`, `set -x`, secret-manager read, or echo of an
+  `ASUS_OTEL_PASSWORD*` value.
 - **The changelog is the release notes.** One short line per entry under `[Unreleased]`, internal
   work takes the `no changelog` label, and versions come from git tags. Full rules in
   [CONTRIBUTING.md](CONTRIBUTING.md#the-changelog).
@@ -105,7 +108,8 @@ The image builds in CI only (`image.yml`); there is no local Docker daemon to bu
   and `__context__`, because the library wraps its own failures. A refused login is an
   `AsusRouterAccessError` whose innermost cause is not a certificate error; a certificate failure
   never backs off like a bad password. The library's reason must be `CREDENTIALS`, `TRY_AGAIN` or
-  `CAPTCHA` to count as a refusal, so one 403 or 5xx never churns the login (COL-10).
+  `CAPTCHA` to count as a refusal, at login and inside a read alike (one `refused()`), so a 403 or
+  5xx never backs off or churns the login (COL-10).
 - A failed login is one observation (`asus.category="login"`), not one per category, and an empty
   `speedtest_result` is never an error: `asus.poll.errors` counts failures only.
 - The loop exception handler is installed for the library's own noise only (its shielded background
@@ -115,6 +119,10 @@ The image builds in CI only (`image.yml`); there is no local Docker daemon to bu
 - A poll's reads are bounded by `ASUS_OTEL_TIMEOUT` plus a one-second grace, because the library
   can swallow a cancellation; the collector's `ClientSession` carries the same total timeout so the
   library's background re-login is bounded too.
+- A poll gives up on the router after two reads in a row that never reached it (`error_type()` is
+  `AsusRouterConnectionError`, `AsusRouterTimeoutError` or `TimeoutError`): it drops the login, and
+  the next poll makes one bounded login before reading. One slow category between answers never
+  ends a poll, and `up` keeps its meaning, a category was read (COL-9).
 - Shutdown is bounded at ten seconds (RUN-6): every step runs in a daemon thread with the time
   left, the logger provider flushes before the meter provider, and a watchdog calls `os._exit(0)`
   at the deadline. New teardown work goes inside that budget, never after it.
@@ -123,6 +131,9 @@ The image builds in CI only (`image.yml`); there is no local Docker daemon to bu
 - The SDK's `opentelemetry.util.re` logger echoes a malformed `OTEL_EXPORTER_OTLP_HEADERS` entry
   verbatim, often a credential; a logging filter keeps the header's name and redacts the rest.
   Keep the filter when touching logging setup (RUN-5).
+- A boolean or info gauge has no unit (`""`), so Prometheus adds no `_ratio` to its name; only a
+  true ratio such as `system.cpu.utilization` takes `1`. A unit change renames a series that
+  dashboards query, so it is a breaking change (MET-3).
 - The asusrouter, aiohttp and urllib3 loggers stay at `WARNING`: their request lines can carry a
   session token. A logged error names its type, never its message body or traceback.
 - A fixture's synthetic files (`sysinfo.json`, `speedtest_result.json`) are written by hand: a

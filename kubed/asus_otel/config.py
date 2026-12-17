@@ -77,13 +77,18 @@ class Settings(BaseSettings):
             )
         if self.password_file is not None:
             try:
-                text = self.password_file.read_text()
+                # as written: universal newlines would turn a lone "\r" into "\n"
+                with self.password_file.open(newline="") as file:
+                    text = file.read()
             except OSError as exc:
                 raise ValueError(
                     f"ASUS_OTEL_PASSWORD_FILE cannot be read ({type(exc).__name__})"
                 ) from None
-            # one trailing newline only; any other whitespace belongs to the password
-            text = text.removesuffix("\n").removesuffix("\r")
+            # one line ending only; any other whitespace belongs to the password
+            for ending in ("\r\n", "\n"):
+                if text.endswith(ending):
+                    text = text.removesuffix(ending)
+                    break
             self.password = SecretStr(text)
         if self.timeout >= self.interval:
             raise ValueError("ASUS_OTEL_TIMEOUT must be less than ASUS_OTEL_INTERVAL")

@@ -38,14 +38,17 @@ description names the dependency and the condition for lifting the hold.
 | Dependency | Range | For |
 |---|---|---|
 | `asusrouter` | `>=1.21.4,<2` | Reading the router's web API (COL-1) |
-| `aiohttp` | `>=3.14,<4` | The session handed to AsusRouter (COL-13, COL-14) and the health endpoint (RUN-4); it arrives with asusrouter, and is named because the code imports it |
+| `aiohttp` | `>=3.14,<4` | The router's session (COL-13, COL-14) and the health endpoint (RUN-4) |
+| `opentelemetry-api` | `>=1.46.1,<2` | The meter and logger interfaces the code uses |
 | `opentelemetry-sdk` | `>=1.46.1,<2` | Meters, the logger provider, resources |
-| `opentelemetry-exporter-otlp-json-http` | `>=0.67b1,<1` | OTLP/JSON over HTTP to the collector (CFG-9) |
+| `opentelemetry-exporter-otlp-json-http` | `>=0.67b1,<1` | OTLP/JSON over HTTP (CFG-9) |
+| `pydantic` | `>=2.12,<3` | The settings' field types, validators and errors (CFG-1) |
 | `pydantic-settings` | `>=2.16,<3` | The settings and their validation (CFG-1) |
 
 Each floor is the version the code is written and tested against, and each ceiling is the next
-major. No other runtime dependency is added without a row here, and none is imported that
-arrives only transitively.
+major. `aiohttp`, `opentelemetry-api` and `pydantic` arrive with another row too; each is named
+because the code imports it. No other runtime dependency is added without a row here, and none is
+imported that arrives only transitively.
 
 **PKG-12.** OpenTelemetry is configured by hand with the SDK's own classes: no
 `opentelemetry-distro`, no `opentelemetry-instrumentation-*` package and no auto-instrumentation.

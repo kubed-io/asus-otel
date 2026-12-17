@@ -48,7 +48,16 @@ def test_password_and_file_are_exclusive(tmp_path: Path):
 
 @pytest.mark.parametrize(
     ("content", "expected"),
-    [("s3cret\n", "s3cret"), ("s3cret\r\n", "s3cret"), (" s3cret \n", " s3cret ")],
+    [
+        ("s3cret\n", "s3cret"),
+        ("s3cret\r\n", "s3cret"),
+        (" s3cret \n", " s3cret "),
+        ("s3cret\r", "s3cret\r"),  # a lone carriage return is the password's own
+        ("s3cret\n\n", "s3cret\n"),  # one line ending only
+        ("s3cret\r\n\r\n", "s3cret\r\n"),
+        ("s3cret\n\r", "s3cret\n\r"),
+        ("s3\rcret\n", "s3\rcret"),
+    ],
 )
 def test_password_file_trailing_newline_is_stripped(tmp_path: Path, content, expected):
     f = tmp_path / "pw"

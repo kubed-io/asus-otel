@@ -61,6 +61,7 @@ or VPN slot that appears in or disappears from the reading raises no event.
 **EVT-8.** `asus.client.connected` and `asus.client.disconnected`, only when
 `ASUS_OTEL_CLIENT_EVENTS` is on (CFG-8), with `asus.client.mac`, `asus.client.name`,
 `asus.client.ip` and `asus.connection.type`: where the client is, or where it was when it left.
+A client counts as connected by MET-11's rule, so it joins over a named connection type.
 
 **EVT-9.** No event is raised for a counter's growth, a gauge's ordinary movement (CPU,
 memory, temperature, RSSI) or a speed test result. Those are metrics only.

@@ -27,8 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Report a stock-firmware ASUS router's state as OpenTelemetry metrics over OTLP/JSON.
-- Metric groups for the router, system, temperatures, traffic, WAN, ports, clients, VPNs and the last speed test.
-- Change events as log records: reboots, WAN, port, VPN and firmware changes, reachability, and optional client connects.
+- Metric groups: router, system, temperatures, traffic, WAN, ports, clients, VPNs, last speed test.
+- Change events as log records: reboots, WAN, port, VPN, firmware, reachability, opt-in clients.
 - `asus-otel check` prints what each category reads on your router, with no collector needed.
 - `/health` and `/ready` endpoints for Kubernetes probes.
 - Optional CPU and memory profiles to Pyroscope.

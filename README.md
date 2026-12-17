@@ -17,7 +17,7 @@ SNMP, nothing installed or changed on the router. 📡
 
 ## ✨ What you see
 
-Metric groups, each one you can switch off or on with `ASUS_OTEL_CATEGORIES`:
+Metric groups, each one but `router`, which is always on, switched with `ASUS_OTEL_CATEGORIES`:
 
 - 🌐 **`wan`.** Connected or not, the address the WAN holds, the public address the internet sees,
   the gateway and protocol, per WAN unit. A failover to a backup uplink is a changed address.
@@ -119,27 +119,27 @@ volumes:
 
 Prometheus 3 with OTLP translation (the default suffixes) renames each instrument: dots become
 underscores, the unit adds a suffix, a gauge in unit `1` ends in `_ratio`, and a counter ends in
-`_total`. Attributes become labels the same way (`asus.wan.unit` is `asus_wan_unit`). With another
+`_total`. An up, info or on/off gauge has no unit, so no suffix. Attributes become labels the same way (`asus.wan.unit` is `asus_wan_unit`). With another
 translation setting, a suffix differs.
 
 | Metric | Prometheus name |
 |---|---|
-| Router up, model and firmware | `asus_router_up_ratio`, `asus_router_info_ratio`, `asus_firmware_update_available_ratio` |
+| Router up, model and firmware | `asus_router_up`, `asus_router_info`, `asus_firmware_update_available` |
 | Router uptime | `system_uptime_seconds` |
 | CPU, memory, load | `system_cpu_utilization_ratio`, `system_memory_usage_bytes`, `system_memory_limit_bytes`, `asus_system_load_average_ratio` |
 | Connections, storage | `asus_system_connections`, `asus_storage_usage_bytes` |
 | Temperature | `hw_temperature_celsius` |
 | Traffic | `system_network_io_bytes_total` |
-| WAN | `asus_wan_connected_ratio`, `asus_wan_info_ratio` |
-| Ports | `asus_port_up_ratio`, `asus_port_link_rate_bit_per_second` |
-| Clients | `asus_clients_connected`, `asus_client_online_ratio`, `asus_client_rssi_dBm` |
-| VPN | `asus_vpn_up_ratio` |
+| WAN | `asus_wan_connected`, `asus_wan_info` |
+| Ports | `asus_port_up`, `asus_port_link_rate_bit_per_second` |
+| Clients | `asus_clients_connected`, `asus_client_online`, `asus_client_rssi_dBm` |
+| VPN | `asus_vpn_up` |
 | Speed test | `asus_speedtest_download_bit_per_second`, `asus_speedtest_upload_bit_per_second`, `asus_speedtest_latency_seconds`, `asus_speedtest_timestamp_seconds` |
 | Its own reads | `asus_poll_duration_seconds` (a histogram: `_bucket`, `_sum`, `_count`), `asus_poll_errors_total` |
 
 The router's traffic counters restart at zero on a reboot and its interfaces overlap, so pick one
 interface rather than summing them. The public address is the `asus_wan_ip` and `asus_wan_real_ip`
-labels of `asus_wan_info_ratio`.
+labels of `asus_wan_info`.
 
 ---
 

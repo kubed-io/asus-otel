@@ -29,11 +29,11 @@ asus-otel defines no second name for any of them.
 | `ASUS_OTEL_HOST` | required | The router's hostname or IP address |
 | `ASUS_OTEL_USERNAME` | required | The admin username |
 | `ASUS_OTEL_PASSWORD` | | The admin password |
-| `ASUS_OTEL_PASSWORD_FILE` | | A file holding the password, read once at start |
+| `ASUS_OTEL_PASSWORD_FILE` | | A file holding the password, read at start, less one line ending |
 | `ASUS_OTEL_USE_SSL` | `true` | Use the router's HTTPS port |
 | `ASUS_OTEL_PORT` | the scheme's default | The web port, when the router serves on another |
 | `ASUS_OTEL_VERIFY_SSL` | `true` | Verify the router's certificate |
-| `ASUS_OTEL_CA_FILE` | | A CA bundle to verify it against, for a router with a private CA's certificate |
+| `ASUS_OTEL_CA_FILE` | | A CA bundle to verify the router's certificate against |
 | `ASUS_OTEL_NAME` | the host | The router's name in telemetry (MET-2) |
 
 **CFG-4.** Exactly one of `ASUS_OTEL_PASSWORD` and `ASUS_OTEL_PASSWORD_FILE` is set,

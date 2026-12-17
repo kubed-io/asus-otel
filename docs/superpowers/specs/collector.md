@@ -48,10 +48,12 @@ instruments report nothing for that poll rather than a stale value. The other ca
 unaffected.
 
 **COL-13.** A read counts as fresh only when the collector can tell the router
-answered it this poll: through the data state's freshness where AsusRouter offers one, and
-otherwise through the request outcomes observed on the aiohttp session the collector creates and
-hands to `AsusRouter`. A reading the library returned from its cache after an error is a failure
-under COL-6. The collector reads no private attribute of the library and does not subclass it.
+answered it this poll, through the request outcomes observed on the aiohttp session the collector
+creates and hands to `AsusRouter`. A reading that is the very object the category returned last
+poll is stale: the library hands back its previous object when it answers from its own state, and
+a fresh update is always a new one. A reading the library returned from its cache after an error
+is a failure under COL-6. The collector reads no private attribute of the library and does not
+subclass it.
 
 ## Categories
 
@@ -70,19 +72,26 @@ empty, and only "not implemented" retires it.
 ## Failures
 
 **COL-9.** A poll in which the router cannot be reached, or the login fails, sets
-`asus.router.up` to 0 (MET-5) and is counted (MET-21). The process keeps running.
+`asus.router.up` to 0 (MET-5) and is counted (MET-21). The process keeps running. A router that
+stops answering mid-session ends the poll early: after two reads in a row fail to reach it (a
+connection error or a timeout, the library's or the collector's own), the poll reads no further
+category, and the next poll makes one bounded login attempt before reading. A single slow or
+failing category between answers never ends the poll; the router counts as up for any poll that
+read a category.
 
 **COL-10.** After a refused login, the collector waits before trying again, doubling
 the wait from one interval up to five minutes, and resets it on the next successful login. A
-refused login is an `AsusRouterAccessError` whose innermost cause is not a certificate error: wrong
-credentials, the router's try-again lockout, a captcha. It is logged at `ERROR` once per streak,
-not once per poll, with the router's reason when it gives one. While it waits, the collector still
-starts a poll every interval (RUN-4), and that poll reports the router down without trying to log
-in. A router that cannot be reached is not a refusal: it is tried again at the next interval and
-logged at `WARNING` once per streak. A certificate that fails (COL-14) is tried again at the next
-interval too, and logged at `ERROR` once per streak. Inside one read, the library's own re-login
-after an expired session is bounded by `ASUS_OTEL_TIMEOUT` (CFG-6); when the router refuses it,
-the poll reads no further category and the collector waits as above.
+refused login is an `AsusRouterAccessError` whose innermost cause is not a certificate error and
+that carries the router's reason: wrong credentials, the router's try-again lockout, a captcha. A
+refusal is logged at `ERROR` once per streak, not once per poll, with the router's reason. While
+it waits, the collector still starts a poll every interval (RUN-4), and that poll reports the
+router down without trying to log in. A router that cannot be reached is not a refusal, and nor
+is an access error without the router's reason, such as a login answered with a 5xx status: each
+is tried again at the next interval and logged at `WARNING` once per streak. A certificate that
+fails (COL-14) is tried again at the next interval too, and logged at `ERROR` once per streak.
+Inside one read, the library's own re-login after an expired session is bounded by
+`ASUS_OTEL_TIMEOUT` (CFG-6); when the router refuses it, the poll reads no further category and
+the collector waits as above.
 
 **COL-11.** An error's log line names the category and the error's type. It never
 contains the password, the session token or a request body.
