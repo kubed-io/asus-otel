@@ -24,6 +24,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A `wlan` group: each radio and guest network on or off, with its SSID, security, channel and width.
+- An `asus.wlan.changed` event when a radio or guest network is turned on or off.
+- Each WAN unit's DNS servers and primary flag, which unit carries the traffic, and the dual-WAN mode.
+- `ASUS_OTEL_CLIENT_HOLD`: a device the router drops for a moment stays connected, under its name.
+
 ## [0.2.0] - 2026-12-17
 
 ### Added
