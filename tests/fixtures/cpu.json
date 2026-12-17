@@ -1,0 +1,27 @@
+{
+  "total": {
+    "total": 8205847.0,
+    "used": 168911.0,
+    "usage": null
+  },
+  "int:1": {
+    "total": 2043497,
+    "used": 62679,
+    "usage": null
+  },
+  "int:2": {
+    "total": 2052806,
+    "used": 36362,
+    "usage": null
+  },
+  "int:3": {
+    "total": 2055185,
+    "used": 34991,
+    "usage": null
+  },
+  "int:4": {
+    "total": 2054359,
+    "used": 34879,
+    "usage": null
+  }
+}

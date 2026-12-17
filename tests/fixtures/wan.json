@@ -1,0 +1,76 @@
+{
+  "internet": {
+    "unit": 0,
+    "link": "ConnectionStatus.CONNECTED",
+    "ip_address": "192.0.2.1"
+  },
+  "int:0": {
+    "auxstate": "ConnectionStatus.DISCONNECTED",
+    "primary": true,
+    "protocol": "IPAddressType.DHCP",
+    "real_ip": "192.0.2.1",
+    "real_ip_state": null,
+    "state": "ConnectionStatus.CONNECTED",
+    "bstate": "ConnectionStatus.DISCONNECTED",
+    "main": {
+      "dns": [
+        "192.0.2.2"
+      ],
+      "expires": 43234,
+      "gateway": "192.0.2.2",
+      "ip_address": "192.0.2.1",
+      "lease": 43200,
+      "mask": "255.255.240.0"
+    },
+    "extra": {
+      "dns": [],
+      "expires": null,
+      "gateway": "192.0.2.2",
+      "ip_address": "0.0.0.0",
+      "lease": null,
+      "mask": "0.0.0.0"
+    },
+    "link": "ConnectionState.CONNECTED"
+  },
+  "int:1": {
+    "auxstate": "ConnectionStatus.DISCONNECTED",
+    "primary": false,
+    "protocol": "IPAddressType.DHCP",
+    "real_ip": "",
+    "real_ip_state": false,
+    "state": "ConnectionStatus.DISCONNECTED",
+    "bstate": "ConnectionStatus.DISCONNECTED",
+    "main": {
+      "dns": [],
+      "expires": null,
+      "gateway": "0.0.0.0",
+      "ip_address": "0.0.0.0",
+      "lease": null,
+      "mask": "0.0.0.0"
+    },
+    "extra": {
+      "dns": [],
+      "expires": null,
+      "gateway": "0.0.0.0",
+      "ip_address": "0.0.0.0",
+      "lease": null,
+      "mask": "0.0.0.0"
+    },
+    "link": "ConnectionState.DISCONNECTED"
+  },
+  "aggregation": {
+    "state": false,
+    "ports": [
+      "4",
+      "0"
+    ]
+  },
+  "dualwan": {
+    "mode": "AsusDualWAN.FAILOVER",
+    "priority": [
+      "wan",
+      null
+    ],
+    "state": false
+  }
+}

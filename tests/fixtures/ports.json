@@ -1,0 +1,96 @@
+{
+  "PortType.WAN": {
+    "int:0": {
+      "state": true,
+      "id": 0,
+      "capabilities": [
+        "PortCapability.WAN",
+        "PortCapability.DUALWAN_PRIMARY"
+      ],
+      "link_rate": "PortSpeed.LINK_1000",
+      "max_rate": "PortSpeed.LINK_1000"
+    }
+  },
+  "PortType.LAN": {
+    "int:1": {
+      "state": true,
+      "id": 1,
+      "capabilities": [
+        "PortCapability.LAN"
+      ],
+      "link_rate": "PortSpeed.LINK_1000",
+      "max_rate": "PortSpeed.LINK_1000"
+    },
+    "int:2": {
+      "state": true,
+      "id": 2,
+      "capabilities": [
+        "PortCapability.LAN"
+      ],
+      "link_rate": "PortSpeed.LINK_1000",
+      "max_rate": "PortSpeed.LINK_1000"
+    },
+    "int:3": {
+      "state": false,
+      "id": 3,
+      "capabilities": [
+        "PortCapability.LAN"
+      ],
+      "link_rate": "PortSpeed.LINK_DOWN",
+      "max_rate": "PortSpeed.LINK_1000"
+    },
+    "int:4": {
+      "state": false,
+      "id": 4,
+      "capabilities": [
+        "PortCapability.LAN"
+      ],
+      "link_rate": "PortSpeed.LINK_DOWN",
+      "max_rate": "PortSpeed.LINK_1000"
+    },
+    "int:5": {
+      "state": false,
+      "id": 5,
+      "capabilities": [
+        "PortCapability.LAN"
+      ],
+      "link_rate": "PortSpeed.LINK_DOWN",
+      "max_rate": "PortSpeed.LINK_2500"
+    }
+  },
+  "PortType.USB": {
+    "int:1": {
+      "state": true,
+      "id": 1,
+      "capabilities": [
+        "PortCapability.USB"
+      ],
+      "link_rate": "USBSpeed.USB_DOWN",
+      "max_rate": "USBSpeed.USB_30",
+      "modem": false,
+      "devices": {
+        "1": {
+          "type": "storage",
+          "manu": "PNY",
+          "product": "USB 2.0 FD",
+          "serial": "device-1",
+          "speed": "480",
+          "dev_name": "device-2",
+          "size_kb": "60548128",
+          "used_kb": "113760"
+        }
+      }
+    },
+    "int:2": {
+      "state": false,
+      "id": 2,
+      "capabilities": [
+        "PortCapability.USB"
+      ],
+      "link_rate": "USBSpeed.USB_DOWN",
+      "max_rate": "USBSpeed.USB_30",
+      "modem": false,
+      "devices": null
+    }
+  }
+}

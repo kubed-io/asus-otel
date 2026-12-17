@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import ast
 import importlib
 import importlib.metadata
+import importlib.util
+import sys
 import tomllib
 from pathlib import Path
 
@@ -43,7 +46,45 @@ def test_runtime_dependencies_match_the_spec():
     assert names == {
         "asusrouter",
         "aiohttp",
+        "opentelemetry-api",
         "opentelemetry-sdk",
         "opentelemetry-exporter-otlp-json-http",
+        "pydantic",
         "pydantic-settings",
     }
+
+
+def _declared_files() -> set[Path]:
+    """Every file the runtime dependencies and the profiles extra install."""
+    project = PYPROJECT["project"]
+    lines = project["dependencies"] + project["optional-dependencies"]["profiles"]
+    files: set[Path] = set()
+    for line in lines:
+        dist = importlib.metadata.distribution(Requirement(line).name)
+        files |= {Path(dist.locate_file(f)).resolve() for f in dist.files or ()}
+    return files
+
+
+def test_every_third_party_import_is_declared():
+    """PKG-6: nothing is imported that arrives only transitively."""
+    imported: set[str] = set()
+    for path in (ROOT / "kubed").rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text())):
+            if isinstance(node, ast.Import):
+                imported |= {alias.name for alias in node.names}
+            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                imported.add(node.module)
+    third_party = {
+        name
+        for name in imported
+        if name.split(".")[0] not in sys.stdlib_module_names | {"__future__", "kubed"}
+    }
+    assert third_party  # the walk found the imports
+    declared = _declared_files()
+    undeclared = set()
+    for name in third_party:
+        spec = importlib.util.find_spec(name)
+        assert spec is not None and spec.origin is not None, name
+        if Path(spec.origin).resolve() not in declared:
+            undeclared.add(name)
+    assert undeclared == set()

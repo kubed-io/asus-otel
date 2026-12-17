@@ -19,7 +19,8 @@ clone installs as `0.1.devN`.
 [AGENTS.md's layout table](AGENTS.md#layout) names every path and what it owns. What the project
 does is [the spec](docs/superpowers/specs/Specification.md): one file per area with numbered
 requirements, each true of the code or marked *(proposed)*. When behaviour changes, the spec
-changes in the same pull request. Designs and plans are dated files in `docs/superpowers/plans/`.
+changes in the same pull request, and `tests/test_spec.py` fails on a duplicate id or a citation of
+an id that does not exist. Designs and plans are dated files in `docs/superpowers/plans/`.
 
 ## Signed commits
 
