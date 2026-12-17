@@ -11,7 +11,6 @@ import logging
 import os
 import threading
 import time
-import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -45,12 +44,13 @@ def build_resource(settings: Settings) -> Resource:
 
     ``Resource.create`` folds in ``OTEL_RESOURCE_ATTRIBUTES``. The attributes given here
     win over it: ``host.name`` is the router the signals describe, not the pod's host.
+    ``service.instance.id`` is the same name, so a restart keeps its series.
     """
     return Resource.create(
         {
             "service.name": _service_name(),
             "service.version": __version__,
-            "service.instance.id": str(uuid.uuid4()),
+            "service.instance.id": settings.router_name,
             "host.name": settings.router_name,
         }
     )

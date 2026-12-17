@@ -69,9 +69,13 @@ def test_resource_carries_router_name_and_version() -> None:
     assert attrs["service.name"] == "asus-otel"
     assert attrs["service.version"] == __version__
     assert attrs["host.name"] == "edge"
-    assert len(str(attrs["service.instance.id"])) == 36
-    other = build_resource(settings()).attributes["service.instance.id"]
-    assert other != attrs["service.instance.id"]
+    assert attrs["service.instance.id"] == "edge"
+
+
+def test_instance_id_is_stable_across_restarts() -> None:
+    """MET-2: the instance is the router, so a restart keeps its series."""
+    first = build_resource(settings()).attributes["service.instance.id"]
+    assert build_resource(settings()).attributes["service.instance.id"] == first
 
 
 def test_service_name_comes_from_the_sdk_variable(
@@ -98,12 +102,14 @@ def test_service_name_comes_from_the_resource_variable_too(
 
 def test_otel_resource_attributes_are_merged(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(
-        "OTEL_RESOURCE_ATTRIBUTES", "deployment.environment=lab,host.name=pod-host"
+        "OTEL_RESOURCE_ATTRIBUTES",
+        "deployment.environment=lab,host.name=pod-host,service.instance.id=pod-id",
     )
     attrs = build_resource(settings()).attributes
     assert attrs["deployment.environment"] == "lab"
     # the router is the host the signals describe, so the setting wins over the variable
     assert attrs["host.name"] == "edge"
+    assert attrs["service.instance.id"] == "edge"
 
 
 def test_export_interval_comes_from_settings(monkeypatch: pytest.MonkeyPatch) -> None:

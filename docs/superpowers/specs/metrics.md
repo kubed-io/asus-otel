@@ -18,8 +18,9 @@ enabled (CFG-7). The groups are `router`, `system`, `temperature`, `traffic`, `w
 `clients`, `client`, `vpn` and `speedtest`. The `router` group is always on.
 
 **MET-2.** Everything is reported under one resource: `service.name`,
-`service.version`, `service.instance.id`, and `host.name` set to `ASUS_OTEL_NAME` (CFG-3), plus
-whatever `OTEL_RESOURCE_ATTRIBUTES` adds. `service.name` is `OTEL_SERVICE_NAME`, else the one
+`service.version`, and `service.instance.id` and `host.name`, both set to `ASUS_OTEL_NAME` (CFG-3),
+so the instance is the router and survives a restart (one process polls one router, COL-1), plus
+whatever `OTEL_RESOURCE_ATTRIBUTES` adds; the settings win over it. `service.name` is `OTEL_SERVICE_NAME`, else the one
 `OTEL_RESOURCE_ATTRIBUTES` names, else `asus-otel`.
 
 **MET-3.** A name follows the OpenTelemetry semantic conventions where they define the
