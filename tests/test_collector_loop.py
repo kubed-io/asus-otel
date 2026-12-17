@@ -26,9 +26,10 @@ from kubed.asus_otel.config import Settings, load_settings
 from tests.fake_router import FakeAsusRouter, Reads, Step, fixtures
 
 PASSWORD = "not-a-real-password"
+HOST = "router.example.com"
 SETTINGS = load_settings(
     {
-        "ASUS_OTEL_HOST": "router.example.com",
+        "ASUS_OTEL_HOST": HOST,
         "ASUS_OTEL_USERNAME": "admin",
         "ASUS_OTEL_PASSWORD": PASSWORD,
     }
@@ -423,9 +424,7 @@ async def test_a_lingering_library_task_failure_is_logged_by_type_only(
             "ConnectionRefusedError",
         ]
         assert not [rec for rec in caplog.records if rec.name == "asyncio"]
-        assert not [
-            rec for rec in caplog.records if "router.example.com" in rec.getMessage()
-        ]
+        assert all(rec.getMessage().count(HOST) == 0 for rec in caplog.records)
         debug = [
             rec.getMessage()
             for rec in caplog.records
@@ -463,9 +462,7 @@ async def test_a_library_task_cancelled_at_exit_is_logged_by_type_only(
             }
         )
         assert not [rec for rec in caplog.records if rec.name == "asyncio"]
-        assert not [
-            rec for rec in caplog.records if "router.example.com" in rec.getMessage()
-        ]
+        assert all(rec.getMessage().count(HOST) == 0 for rec in caplog.records)
     finally:
         loop.set_exception_handler(previous)
 

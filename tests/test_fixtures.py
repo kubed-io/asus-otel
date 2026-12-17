@@ -257,7 +257,7 @@ def test_scrub_redacts_secrets_and_finds_embedded_addresses():
     assert out["psk"] is True
     assert out["clients"] == ["redacted"]
     assert real_values(out) == []
-    assert out["address"].endswith(".example.com")
+    assert out["address"].split(".")[-2:] == ["example", "com"]
     assert out["mask"] == "255.255.255.0"
     assert out["firmware"] == "3.0.0.4.388_24198"
 

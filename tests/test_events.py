@@ -191,7 +191,7 @@ async def test_wan_ip_change_is_one_warn_or_info_event(collector_over_fake):
         "previous.real_ip": "192.0.2.1",
         "current.real_ip": NEW_IP,
     }
-    assert "192.0.2.1" in event.body and NEW_IP in event.body
+    assert event.body.count("192.0.2.1") > 0 and event.body.count(NEW_IP) > 0
     assert "edge" in event.body
 
     def disconnect(wan: Any) -> None:
