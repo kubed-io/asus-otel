@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- With `client` on, each device's address, vendor, band, link rate and connection time, for a network map table.
+
 ## [0.1.1] - 2026-12-17
 
 ### Fixed

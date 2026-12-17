@@ -10,6 +10,8 @@ resource it is reported under. This area covers `kubed.asus_otel.metrics`.
 - An alert fires when the public IP leaves the range the primary ISP assigns, which is a WAN
   failover.
 - An alert fires when a port's link rate drops from 1 Gbit/s to 100 Mbit/s.
+- A dashboard lists every device the router knows, like its network map: name, address, vendor,
+  band, signal, link rate and how long it has been connected.
 
 ## Shape
 
@@ -129,6 +131,31 @@ each with `asus.client.mac` and `asus.client.name`; `asus.client.rssi` also carr
 connected and 0 when not, and carries no connection type, so a client that goes offline keeps the
 same series. A client with no name is observed without `asus.client.name`. `asus.client.rssi`
 observes only connected wireless clients.
+
+**MET-15.** The `client` group also describes each device, for a table like the router's
+network map:
+
+| Name | Kind | Unit | Attributes |
+|---|---|---|---|
+| `asus.client.info` | info gauge | none | `asus.client.mac`, `asus.client.name`, and those below |
+| `asus.client.link_rate` | gauge | bit/s | `asus.client.mac`, `asus.client.name`, `network.io.direction` (`receive`, `transmit`) |
+| `asus.client.connected_since` | gauge | s | `asus.client.mac`, `asus.client.name` |
+
+`asus.client.info` covers every client the router remembers, as `asus.client.online` does, and
+also carries `asus.client.ip`, `asus.client.vendor`, `asus.client.ip_method` (`dhcp`, `static`, …)
+and `asus.client.internet` (`allow`, `block`, `time`, the router's parental control). While the
+client is connected (MET-11) it also carries `asus.connection.type` and `asus.guest`. A value the
+router does not hold, empty or `unknown`, is left out, as in MET-9, so an offline client the
+router holds no address for carries only its MAC, name and vendor.
+
+An info series changes when an attribute does, such as a new address from DHCP or a move to another
+band, and the old series goes stale. `asus.client.mac` is the device's identity across them: a
+table groups by it, and a range query on one MAC shows each address and band the device has had.
+
+`asus.client.link_rate` and `asus.client.connected_since` observe connected wireless clients only;
+the router states neither for a wired client. The library gives the link rates in Mbit/s, so they
+are multiplied by 1e6. `asus.client.connected_since` is when the client joined, in seconds since the
+epoch.
 
 **MET-13.** The `vpn` group: `asus.vpn.up`, a gauge with no unit, with `asus.vpn.type`
 (`openvpn_client`, `openvpn_server`, `wireguard_client`, `wireguard_server`, `vpnc`) and
