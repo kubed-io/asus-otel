@@ -8,9 +8,10 @@ from datetime import UTC, datetime
 from typing import Any
 
 from asusrouter import AsusData
-from asusrouter.modules.client import AsusClient
-from asusrouter.modules.connection import ConnectionType
+from asusrouter.modules.client import AsusClient, AsusClientConnection
+from asusrouter.modules.connection import ConnectionState, ConnectionType
 from asusrouter.modules.vpnc import AsusVPNC, AsusVPNType
+from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 from pytest import approx
 
@@ -249,24 +250,21 @@ async def test_client_group_is_off_by_default_and_per_mac_when_on(
     }
     assert len(online) == 49
     assert online["02:00:00:00:00:02"] == (
-        {
-            "asus.client.mac": "02:00:00:00:00:02",
-            "asus.client.name": "device-3",
-            "asus.connection.type": "wifi_2ghz",
-        },
+        {"asus.client.mac": "02:00:00:00:00:02", "asus.client.name": "device-3"},
         1,
     )
     offline = [v for _, v in online.values() if v == 0]
     assert len(offline) == 33
-    assert all(
-        a["asus.connection.type"] == "disconnected"
-        for a, v in online.values()
-        if v == 0
-    )
     # wireless and connected only
     rssi = by(points(reader, "asus.client.rssi"), "asus.client.mac")
     assert len(rssi) == 7
     assert rssi["02:00:00:00:00:02"] == -51
+    assert {
+        a["asus.connection.type"] for a, _ in points(reader, "asus.client.rssi")
+    } == {
+        "wifi_2ghz",
+        "wifi_5ghz",
+    }
 
 
 async def test_client_without_a_name_has_no_name_attribute(
@@ -290,6 +288,41 @@ async def test_client_without_a_name_has_no_name_attribute(
     assert "asus.client.name" not in attributes
 
 
+async def test_client_going_offline_keeps_its_series(
+    telemetry_harness, collector_over_fake
+):
+    def leave(clients: dict[str, AsusClient]) -> None:
+        gone = clients["02:00:00:00:00:02"]
+        gone.state = ConnectionState.DISCONNECTED
+        gone.connection = AsusClientConnection()
+
+    async def series_of(label: str, edit: Any) -> dict[tuple, Any]:
+        provider = MeterProvider(metric_readers=[reader := InMemoryMetricReader()])
+        collector, _ = await collector_over_fake(
+            frozenset({"client"}), readings=with_reading(AsusData.CLIENTS, edit)
+        )
+        register_observables(
+            provider.get_meter(label), lambda: collector.latest, frozenset({"client"})
+        )
+        await collector.poll_once()
+        found = {
+            tuple(sorted(a.items())): v
+            for a, v in points(reader, "asus.client.online")
+            if a["asus.client.mac"] == "02:00:00:00:00:02"
+        }
+        provider.shutdown()
+        return found
+
+    series = {
+        "on": await series_of("on", lambda c: None),
+        "off": await series_of("off", leave),
+    }
+
+    (attributes,) = series["on"]
+    assert series["on"][attributes] == 1
+    assert series["off"] == {attributes: 0}
+
+
 # MET-13: vpn
 
 
@@ -305,7 +338,7 @@ async def test_vpn_up_per_type_and_unit(telemetry_harness, collector_over_fake):
     # configured units only: the library pads the five client slots of OpenVPN and
     # WireGuard with an UNKNOWN state, and those are not observed
     assert up == {
-        ("openvpn_server", "1"): 0,  # starting, not yet running
+        ("openvpn_server", "1"): 1,  # the router's enable flag, on
         ("wireguard_server", "1"): 1,
     }
 

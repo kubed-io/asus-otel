@@ -374,17 +374,15 @@ def clients_connected(snapshot: Snapshot) -> list[Point]:
     ]
 
 
-def client_attributes(client: AsusClient) -> Attributes | None:
+def client_identity(client: AsusClient) -> Attributes | None:
+    """The MAC, and the name when the router has one; both stay while the client is
+    offline, so its series is the same one."""
     mac = client.description.mac
     if not isinstance(mac, str) or not mac:
         return None
     attributes: Attributes = {"asus.client.mac": mac}
     if isinstance(client.description.name, str) and client.description.name:
         attributes["asus.client.name"] = client.description.name
-    name = CONNECTION_TYPES.get(client.connection.type)
-    if name is None:
-        return None
-    attributes["asus.connection.type"] = name
     return attributes
 
 
@@ -392,18 +390,20 @@ def client_online(snapshot: Snapshot) -> list[Point]:
     """Every client the router remembers: 1 when connected, 0 when not."""
     pairs = []
     for client in clients(snapshot):
-        attributes = client_attributes(client)
+        attributes = client_identity(client)
         if attributes is not None:
             pairs.append((int(is_connected(client)), attributes))
     return pairs
 
 
 def client_rssi(snapshot: Snapshot) -> list[Point]:
-    """Signal strength of connected wireless clients, in dBm."""
+    """Signal strength of connected wireless clients, in dBm, by band."""
     pairs = []
     for client in clients(snapshot):
-        attributes = client_attributes(client)
-        if attributes is not None and is_connected(client):
+        attributes = client_identity(client)
+        band = CONNECTION_TYPES.get(client.connection.type)
+        if attributes is not None and is_connected(client) and band is not None:
+            attributes["asus.connection.type"] = band
             pairs.append((getattr(client.connection, "rssi", None), attributes))
     return points(pairs)
 
@@ -413,12 +413,13 @@ def client_rssi(snapshot: Snapshot) -> list[Point]:
 # A slot is configured when the router states its state: the library pads the five
 # client slots of OpenVPN and WireGuard with UNKNOWN, and a server slot is present
 # only when the router has one. The states are IntEnums that compare equal by value
-# across classes, so they are matched by identity.
+# across classes, so they are matched by identity. The OpenVPN server's state is the
+# router's enable flag (`ON` is `CONNECTING`, 1), so an enabled server is up.
 UNCONFIGURED = (AsusVPNC.UNKNOWN, AsusOVPNClient.UNKNOWN, AsusOVPNServer.UNKNOWN)
 UP = (
     AsusVPNC.CONNECTED,
     AsusOVPNClient.CONNECTED,
-    AsusOVPNServer.CONNECTED,
+    AsusOVPNServer.CONNECTING,
     AsusWireGuardServer.ON,
 )
 VPN_CATEGORIES = (

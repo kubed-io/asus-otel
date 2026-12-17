@@ -103,10 +103,11 @@ client is never a guest.
 
 **MET-12.** *(proposed)* The `client` group, off by default because it is one series per device:
 `asus.client.online` (gauge) and `asus.client.rssi` (gauge, `dBm`, wireless clients only), each with
-`asus.client.mac`, `asus.client.name` and `asus.connection.type`. `asus.client.online` covers every
-client the router remembers, 1 when connected and 0 when not; an offline client's
-`asus.connection.type` is `disconnected`, as the router gives no type for it, and a client with no
-name carries no `asus.client.name`.
+`asus.client.mac` and `asus.client.name`; `asus.client.rssi` also carries `asus.connection.type`.
+`asus.client.online` covers every client the router remembers, 1 when connected and 0 when not, and
+carries no connection type, so a client that goes offline keeps the same series. A client with no
+name is observed without `asus.client.name`. `asus.client.rssi` observes only connected wireless
+clients.
 
 **MET-13.** *(proposed)* The `vpn` group: `asus.vpn.up`, a gauge, with `asus.vpn.type`
 (`openvpn_client`, `openvpn_server`, `wireguard_client`, `wireguard_server`, `vpnc`) and
@@ -114,8 +115,8 @@ name carries no `asus.client.name`.
 
 A unit is configured when the router states its state. The library fills the five client slots of
 OpenVPN and WireGuard with an unknown state when VPN Fusion has no such profile, and those are not
-observed. A client is up (1) when connected; the OpenVPN server is up when running, which is
-not while it is only starting; the WireGuard server is up when on. `vpnc` covers VPN Fusion's other
+observed. A client is up (1) when connected; the OpenVPN server's state is the router's enable
+flag, and on (1) is up; the WireGuard server is up when on. `vpnc` covers VPN Fusion's other
 profile types (L2TP, PPTP, Surfshark), whose unit is `<type>-<id>`, such as `pptp-1`; its OpenVPN
 and WireGuard profiles are already `openvpn_client` and `wireguard_client`.
 
