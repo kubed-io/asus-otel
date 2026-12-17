@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     timeout: int = Field(default=10, ge=1)
     categories: Annotated[frozenset[str], NoDecode] = DEFAULT_GROUPS
     client_events: bool = False
+    client_hold: int = Field(default=120, ge=0)
 
     export_interval: int | None = Field(default=None, ge=1)
     health_port: int = Field(default=8000, ge=1, le=65535)

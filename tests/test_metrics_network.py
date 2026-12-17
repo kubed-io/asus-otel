@@ -1,5 +1,5 @@
-"""Metrics: the wan, ports, clients, client, vpn and speedtest groups (MET-9 to MET-14), from a
-real Collector over the fake router."""
+"""Metrics: the wan, ports, clients, client, vpn, speedtest and wlan groups (MET-9 to
+MET-16), from a real Collector over the fake router."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from typing import Any
 from asusrouter import AsusData
 from asusrouter.modules.client import AsusClient, AsusClientConnection
 from asusrouter.modules.connection import ConnectionState, ConnectionType
+from asusrouter.modules.endpoint.wan import AsusDualWAN
 from asusrouter.modules.vpnc import AsusVPNC, AsusVPNType
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
@@ -69,10 +70,19 @@ async def test_wan_info_carries_ip_real_ip_gateway_protocol_per_unit(
                 "asus.wan.real_ip": "192.0.2.1",
                 "asus.wan.gateway": "192.0.2.2",
                 "asus.wan.protocol": "dhcp",
+                "asus.wan.dns": "192.0.2.2",
+                "asus.wan.primary": "true",
             },
             1,
         ),
-        ({"asus.wan.unit": "1", "asus.wan.protocol": "dhcp"}, 1),
+        (
+            {
+                "asus.wan.unit": "1",
+                "asus.wan.protocol": "dhcp",
+                "asus.wan.primary": "false",
+            },
+            1,
+        ),
     ]
     assert by(points(reader, "asus.wan.connected"), "asus.wan.unit") == {
         "0": 1,
@@ -103,6 +113,8 @@ async def test_wan_info_leaves_out_what_the_router_does_not_know(
         "asus.wan.unit": "0",
         "asus.wan.ip": "192.0.2.1",
         "asus.wan.protocol": "dhcp",
+        "asus.wan.dns": "192.0.2.2",
+        "asus.wan.primary": "true",
     }
 
 
@@ -116,7 +128,103 @@ async def test_wan_without_a_reading_is_not_observed(
         readings={AsusData.WAN: {}},
     )
 
-    assert not {"asus.wan.info", "asus.wan.connected"} & set(collect(reader))
+    assert not {
+        "asus.wan.info",
+        "asus.wan.connected",
+        "asus.wan.active",
+        "asus.dualwan.info",
+    } & set(collect(reader))
+
+
+async def test_wan_dns_in_the_routers_order_and_primary(
+    telemetry_harness, collector_over_fake
+):
+    def two_servers(wan: dict[Any, Any]) -> None:
+        wan[0]["main"]["dns"] = ["198.51.100.53", "192.0.2.53"]
+        wan[1]["primary"] = None
+
+    _, reader = await observed(
+        telemetry_harness,
+        collector_over_fake,
+        frozenset({"wan"}),
+        readings=with_reading(AsusData.WAN, two_servers),
+    )
+
+    info = {a["asus.wan.unit"]: a for a, _ in points(reader, "asus.wan.info")}
+    assert info["0"]["asus.wan.dns"] == "198.51.100.53,192.0.2.53"
+    # a primary flag the router does not state is left out
+    assert "asus.wan.primary" not in info["1"]
+
+
+async def test_wan_active_is_the_unit_the_internet_goes_through(
+    telemetry_harness, collector_over_fake
+):
+    _, reader = await observed(
+        telemetry_harness, collector_over_fake, frozenset({"wan"})
+    )
+    assert by(points(reader, "asus.wan.active"), "asus.wan.unit") == {"0": 1, "1": 0}
+
+    provider = MeterProvider(metric_readers=[failed_over := InMemoryMetricReader()])
+    collector, _ = await collector_over_fake(
+        frozenset({"wan"}),
+        readings=with_reading(AsusData.WAN, lambda wan: wan["internet"].update(unit=1)),
+    )
+    register_observables(
+        provider.get_meter("failover"), lambda: collector.latest, frozenset({"wan"})
+    )
+    await collector.poll_once()
+    assert by(points(failed_over, "asus.wan.active"), "asus.wan.unit") == {
+        "0": 0,
+        "1": 1,
+    }
+    provider.shutdown()
+
+
+async def test_dualwan_info_is_one_series_for_the_router(
+    telemetry_harness, collector_over_fake
+):
+    _, reader = await observed(
+        telemetry_harness, collector_over_fake, frozenset({"wan"})
+    )
+
+    # the recording: dual WAN off, failover, a second slot that is empty
+    assert points(reader, "asus.dualwan.info") == [
+        (
+            {
+                "asus.dualwan.enabled": "false",
+                "asus.dualwan.mode": "failover",
+                "asus.dualwan.priority": "wan",
+            },
+            1,
+        )
+    ]
+
+
+async def test_dualwan_load_balance_over_two_uplinks(
+    telemetry_harness, collector_over_fake
+):
+    def balance(wan: dict[Any, Any]) -> None:
+        wan["dualwan"].update(
+            mode=AsusDualWAN.LOAD_BALANCE, priority=["wan", "usb"], state=True
+        )
+
+    _, reader = await observed(
+        telemetry_harness,
+        collector_over_fake,
+        frozenset({"wan"}),
+        readings=with_reading(AsusData.WAN, balance),
+    )
+
+    assert points(reader, "asus.dualwan.info") == [
+        (
+            {
+                "asus.dualwan.enabled": "true",
+                "asus.dualwan.mode": "load_balance",
+                "asus.dualwan.priority": "wan,usb",
+            },
+            1,
+        )
+    ]
 
 
 # MET-10: ports
@@ -604,3 +712,149 @@ async def test_speedtest_missing_a_field_observes_the_rest(
 
     names = {n for n in collect(reader) if n.startswith("asus.speedtest.")}
     assert names == {"asus.speedtest.download", "asus.speedtest.upload"}
+
+
+# MET-16: wlan
+
+SECRET = "planted-secret-9f2c"
+SECRET_FIELDS = (
+    "wpa_psk",
+    "radius_key",
+    "radius_ipaddr",
+    "key",
+    "key1",
+    "key2",
+    "key3",
+    "key4",
+)
+
+
+def real_auth(wlan: dict[str, Any]) -> None:
+    """The scrubber redacts the auth modes: give each radio a real one."""
+    for band, mode in zip(wlan, ("psk2", "sae", "psk2sae"), strict=True):
+        wlan[band]["auth_mode_x"] = mode
+
+
+async def test_wlan_radios_are_up_with_their_settings(
+    telemetry_harness, collector_over_fake
+):
+    _, reader = await observed(
+        telemetry_harness,
+        collector_over_fake,
+        frozenset({"wlan"}),
+        readings=with_reading(AsusData.WLAN, real_auth),
+    )
+
+    assert by(points(reader, "asus.wlan.up"), "asus.wlan.band") == {
+        "2ghz": 1,
+        "5ghz": 1,
+        "5ghz2": 1,
+    }
+    info = {a["asus.wlan.band"]: (a, v) for a, v in points(reader, "asus.wlan.info")}
+    # the recording: every radio picks its own channel and width
+    assert info["2ghz"] == (
+        {
+            "asus.wlan.band": "2ghz",
+            "asus.wlan.ssid": "device-42",
+            "asus.wlan.auth_mode": "psk2",
+            "asus.wlan.channel": "auto",
+            "asus.wlan.bandwidth": "auto",
+            "asus.wlan.hidden": "false",
+        },
+        1,
+    )
+    assert info["5ghz2"][0]["asus.wlan.auth_mode"] == "psk2sae"
+
+
+async def test_wlan_channel_and_bandwidth_codes(telemetry_harness, collector_over_fake):
+    def configured(wlan: dict[str, Any]) -> None:
+        wlan["2ghz"].update(channel="6", bw="1", closed=True, radio=False)
+        wlan["5ghz"].update(channel="0", bw="3")
+        wlan["5ghz2"].update(channel="149", bw="4")  # a code MET-16 does not name
+
+    _, reader = await observed(
+        telemetry_harness,
+        collector_over_fake,
+        frozenset({"wlan"}),
+        readings=with_reading(AsusData.WLAN, configured),
+    )
+
+    info = {a["asus.wlan.band"]: a for a, _ in points(reader, "asus.wlan.info")}
+    assert (info["2ghz"]["asus.wlan.channel"], info["2ghz"]["asus.wlan.bandwidth"]) == (
+        "6",
+        "20",
+    )
+    assert info["2ghz"]["asus.wlan.hidden"] == "true"
+    assert (info["5ghz"]["asus.wlan.channel"], info["5ghz"]["asus.wlan.bandwidth"]) == (
+        "auto",
+        "80",
+    )
+    assert info["5ghz2"]["asus.wlan.channel"] == "149"
+    assert "asus.wlan.bandwidth" not in info["5ghz2"]
+    assert by(points(reader, "asus.wlan.up"), "asus.wlan.band")["2ghz"] == 0
+
+
+async def test_guest_wlan_up_for_every_slot_and_info_only_when_on(
+    telemetry_harness, collector_over_fake
+):
+    def guest_on(gwlan: dict[str, Any]) -> None:
+        gwlan["5ghz_2"].update(bss_enabled=True, auth_mode_x="open", lanaccess=True)
+
+    _, reader = await observed(
+        telemetry_harness,
+        collector_over_fake,
+        frozenset({"wlan"}),
+        readings=with_reading(AsusData.GWLAN, guest_on),
+    )
+
+    up = {
+        (a["asus.wlan.band"], a["asus.guest_wlan.index"]): v
+        for a, v in points(reader, "asus.guest_wlan.up")
+    }
+    assert len(up) == 9
+    assert up[("5ghz", "2")] == 1
+    assert sum(up.values()) == 1
+    assert up[("5ghz2", "3")] == 0
+    assert points(reader, "asus.guest_wlan.info") == [
+        (
+            {
+                "asus.wlan.band": "5ghz",
+                "asus.guest_wlan.index": "2",
+                "asus.wlan.ssid": "device-49",
+                "asus.wlan.auth_mode": "open",
+                "asus.guest_wlan.lan_access": "true",
+            },
+            1,
+        )
+    ]
+
+
+async def test_wlan_never_reports_a_passphrase_key_or_radius_secret(
+    telemetry_harness, collector_over_fake
+):
+    def plant(networks: dict[str, Any]) -> None:
+        for network in networks.values():
+            for field in SECRET_FIELDS:
+                if field in network:
+                    network[field] = SECRET
+            network["bss_enabled"] = True  # every guest network on and described
+
+    _, reader = await observed(
+        telemetry_harness,
+        collector_over_fake,
+        frozenset({"wlan"}),
+        readings={
+            **with_reading(AsusData.WLAN, plant),
+            **with_reading(AsusData.GWLAN, plant),
+        },
+    )
+
+    metrics = collect(reader)
+    assert {"asus.wlan.info", "asus.guest_wlan.info"} <= set(metrics)
+    values = {
+        str(value)
+        for name in metrics
+        for attributes, _ in points(metrics, name)
+        for value in attributes.values()
+    }
+    assert not {v for v in values if SECRET in v}

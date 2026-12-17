@@ -28,8 +28,10 @@ from asusrouter.error import (
     AsusRouterSSLCertificateError,
     AsusRouterTimeoutError,
 )
+from asusrouter.modules.client import AsusClient
 from asusrouter.modules.endpoint.error import AccessError
 
+from kubed.asus_otel.clients import is_connected
 from kubed.asus_otel.config import Settings
 from kubed.asus_otel.groups import GROUPS, categories_for
 
@@ -250,6 +252,70 @@ def _empty(reading: Any) -> bool:
     )
 
 
+def _mac(client: Any) -> str | None:
+    mac = client.description.mac if isinstance(client, AsusClient) else None
+    return mac if isinstance(mac, str) and mac else None
+
+
+def _real_name(name: Any, mac: str) -> bool:
+    """A name the router gave: not empty, and not the client's own MAC."""
+    return isinstance(name, str) and bool(name) and name.lower() != mac.lower()
+
+
+def _named(client: AsusClient, name: str) -> AsusClient:
+    """A copy of `client` under `name`; the reading's own object is left as it is."""
+    renamed = copy.copy(client)
+    renamed.description = copy.copy(client.description)
+    renamed.description.name = name
+    return renamed
+
+
+class ClientHold:
+    """Smooths the clients reading (COL-15): a client the router listed as connected
+    within `hold` seconds is reported as it was then, and a name the router gives as
+    the MAC, or not at all, is the last real one it gave."""
+
+    def __init__(self, hold: float) -> None:
+        self._hold = hold
+        # each client's last connected copy, and when on the collector's clock
+        self._connected: dict[str, tuple[float, AsusClient]] = {}
+        self._names: dict[str, str] = {}
+
+    def smooth(self, reading: Any, now: float) -> Any:
+        if self._hold <= 0 or not isinstance(reading, Mapping):
+            return reading
+        smoothed = dict(reading)
+        listed: set[str] = set()
+        for key, client in reading.items():
+            mac = _mac(client)
+            if mac is None:
+                continue
+            listed.add(mac)
+            if _real_name(client.description.name, mac):
+                self._names[mac] = client.description.name
+            if is_connected(client):
+                self._connected[mac] = (now, copy.deepcopy(client))
+            elif mac in self._connected:
+                smoothed[key] = self._held(mac, now) or client
+        for mac in list(self._connected):
+            if mac not in listed and (held := self._held(mac, now)) is not None:
+                smoothed[mac] = held
+        for key, client in smoothed.items():
+            mac = _mac(client)
+            name = self._names.get(mac) if mac else None
+            if name and not _real_name(client.description.name, mac):
+                smoothed[key] = _named(client, name)
+        return smoothed
+
+    def _held(self, mac: str, now: float) -> AsusClient | None:
+        """The client's last connected copy, while it is within the hold."""
+        seen, client = self._connected[mac]
+        if now - seen > self._hold:
+            del self._connected[mac]
+            return None
+        return copy.deepcopy(client)
+
+
 class Collector:
     """Reads one router (COL-1); only COL-2's four reads are ever called on it."""
 
@@ -284,6 +350,7 @@ class Collector:
         # it answers from its state (COL-13); a fresh update is always a new one
         self._last: dict[AsusData, Any] = {}
         self._subscribers: list[Callable[[Snapshot], None]] = []
+        self._client_hold = ClientHold(settings.client_hold)
         self._last_poll_started: float | None = None
         self._last_success: datetime | None = None
         self._consecutive_failures = 0
@@ -463,8 +530,11 @@ class Collector:
                 or category not in MAY_BE_EMPTY
             )
             if outcome is ReadOutcome.OK:
-                readings[category] = reading
                 read_at[category] = self._clock()
+                if category is AsusData.CLIENTS:
+                    # after the freshness check, which compares the library's objects
+                    reading = self._client_hold.smooth(reading, read_at[category])
+                readings[category] = reading
             elif retire and category in self._unread:
                 self._supported -= {category}
                 log.info(

@@ -55,6 +55,9 @@ from MET-1's group names. The default is every group except `client`.
 events (EVT-8). Default `false`. The events come from the client list, which is read only when
 the `clients` or `client` group is enabled (CFG-7); with both off, this setting has no effect.
 
+**CFG-13.** `ASUS_OTEL_CLIENT_HOLD` is how long, in seconds, a client the router stops
+listing as connected is still reported connected (COL-15). Default `120`; `0` turns the hold off.
+
 ## Output
 
 **CFG-9.** Metrics and logs go over OTLP/HTTP, encoded as JSON, to the SDK's configured endpoint

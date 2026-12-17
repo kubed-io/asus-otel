@@ -17,17 +17,15 @@ from typing import Any, Literal
 
 from asusrouter import AsusData
 from asusrouter.modules.client import AsusClient
-from asusrouter.modules.connection import (
-    ConnectionState,
-    ConnectionStatus,
-    ConnectionType,
-)
+from asusrouter.modules.connection import ConnectionStatus, ConnectionType
+from asusrouter.modules.endpoint.wan import AsusDualWAN
 from asusrouter.modules.openvpn import AsusOVPNClient, AsusOVPNServer
 from asusrouter.modules.vpnc import AsusVPNC, AsusVPNType
 from asusrouter.modules.wireguard import AsusWireGuardServer
 from asusrouter.modules.wlan import Wlan
 from opentelemetry.metrics import CallbackOptions, Meter, Observation
 
+from kubed.asus_otel.clients import CONNECTION_TYPES, connection_type, is_connected
 from kubed.asus_otel.collector import ReadOutcome, Snapshot
 
 log = logging.getLogger(__name__)
@@ -298,17 +296,70 @@ def wan_fields(found: Mapping[Any, Any]) -> dict[str, str | None]:
     }
 
 
+def flag(value: Any) -> str | None:
+    """A boolean the router stated, as `true` or `false`."""
+    return ("true" if value else "false") if isinstance(value, bool) else None
+
+
+def listed(values: Any) -> str | None:
+    """The texts of a list the router stated, in its order, comma separated; an empty
+    slot is left out."""
+    if not isinstance(values, list | tuple):
+        return None
+    return ",".join(text for value in values if (text := known(value))) or None
+
+
 def wan_info(snapshot: Snapshot) -> list[Point]:
-    """Each unit's address, gateway and protocol; an attribute the router has no value
-    for is left out rather than empty."""
+    """Each unit's address, gateway, protocol, DNS servers and whether it is the
+    primary; an attribute the router has no value for is left out rather than
+    empty."""
     pairs = []
     for unit, found in wan_units(snapshot):
+        fields = {
+            **wan_fields(found),
+            "dns": listed((section(found, "main") or {}).get("dns")),
+            "primary": flag(found.get("primary")),
+        }
         attributes: Attributes = {"asus.wan.unit": str(unit)}
-        for field, value in wan_fields(found).items():
+        for field, value in fields.items():
             if value is not None:
                 attributes[f"asus.wan.{field}"] = value
         pairs.append((1, attributes))
     return pairs
+
+
+def wan_active(snapshot: Snapshot) -> list[Point]:
+    """1 for the unit the `internet` section names, the one internet traffic goes
+    through, and 0 for the others."""
+    internet = section(reading(snapshot, AsusData.WAN), "internet") or {}
+    active = internet.get("unit")
+    if number(active) is None:
+        return []
+    return [
+        (int(unit == active), {"asus.wan.unit": str(unit)})
+        for unit, _ in wan_units(snapshot)
+    ]
+
+
+DUALWAN_MODES = {
+    AsusDualWAN.FAILOVER: "failover",
+    AsusDualWAN.FALLBACK: "fallback",
+    AsusDualWAN.LOAD_BALANCE: "load_balance",
+}
+
+
+def dualwan_info(snapshot: Snapshot) -> list[Point]:
+    """The dual-WAN switch, mode and the WAN types in the router's order."""
+    dualwan = section(reading(snapshot, AsusData.WAN), "dualwan")
+    if dualwan is None:
+        return []
+    found = {
+        "asus.dualwan.enabled": flag(dualwan.get("state")),
+        "asus.dualwan.mode": DUALWAN_MODES.get(dualwan.get("mode")),
+        "asus.dualwan.priority": listed(dualwan.get("priority")),
+    }
+    attributes: Attributes = {k: v for k, v in found.items() if v is not None}
+    return [(1, attributes)] if attributes else []
 
 
 # MET-10: ports
@@ -360,20 +411,6 @@ def port_link_rate(snapshot: Snapshot) -> list[Point]:
 
 # MET-11, MET-12: clients
 
-CONNECTION_TYPES = {
-    ConnectionType.WIRED: "wired",
-    ConnectionType.WLAN_2G: "wifi_2ghz",
-    ConnectionType.WLAN_5G: "wifi_5ghz",
-    ConnectionType.WLAN_5G2: "wifi_5ghz2",
-    ConnectionType.WLAN_6G: "wifi_6ghz",
-    ConnectionType.DISCONNECTED: "disconnected",
-}
-
-
-def connection_type(client: AsusClient) -> str | None:
-    """The client's connection as MET-11 names it (`wired`, `wifi_2ghz`, …)."""
-    return CONNECTION_TYPES.get(getattr(client.connection, "type", None))
-
 
 def clients(snapshot: Snapshot) -> list[AsusClient]:
     return [
@@ -381,14 +418,6 @@ def clients(snapshot: Snapshot) -> list[AsusClient]:
         for found in (reading(snapshot, AsusData.CLIENTS) or {}).values()
         if isinstance(found, AsusClient)
     ]
-
-
-def is_connected(client: AsusClient) -> bool:
-    """Connected, over a connection MET-11 names: a client the library calls connected
-    with no such connection is not counted, observed online or announced as joining."""
-    over = connection_type(client)
-    connected = client.state is ConnectionState.CONNECTED
-    return connected and over not in (None, "disconnected")
 
 
 def is_guest(client: AsusClient) -> bool:
@@ -624,6 +653,106 @@ def speedtest_timestamp(snapshot: Snapshot) -> list[Point]:
     return [(moment.timestamp(), {})]
 
 
+# MET-16: wlan
+
+# the router's bandwidth codes, as MHz; another code is left out
+BANDWIDTHS = {"0": "auto", "1": "20", "2": "40", "3": "80", "5": "160"}
+
+
+def radios(snapshot: Snapshot) -> list[tuple[str, Mapping[Any, Any]]]:
+    """Each radio as (band, its settings), by the library's band names (`2ghz`)."""
+    return [
+        (band, found)
+        for key, found in (reading(snapshot, AsusData.WLAN) or {}).items()
+        if (band := known(key)) and isinstance(found, Mapping)
+    ]
+
+
+def guest_networks(snapshot: Snapshot) -> list[tuple[str, str, Mapping[Any, Any]]]:
+    """Each guest network slot as (band, index, its settings): `2ghz_1` is 2ghz, 1."""
+    found = []
+    for key, network in (reading(snapshot, AsusData.GWLAN) or {}).items():
+        band, _, index = (known(key) or "").rpartition("_")
+        if band and index.isdigit() and isinstance(network, Mapping):
+            found.append((band, index, network))
+    return found
+
+
+def radio_is_on(radio: Mapping[Any, Any]) -> bool | None:
+    on = radio.get("radio")
+    return on if isinstance(on, bool) else None
+
+
+def guest_is_on(network: Mapping[Any, Any]) -> bool | None:
+    on = network.get("bss_enabled")
+    return on if isinstance(on, bool) else None
+
+
+def channel(value: Any) -> str | None:
+    """The configured channel; `auto` when the router picks (empty or 0)."""
+    text = str(value) if isinstance(value, str | int) else None
+    if text in ("", "0"):
+        return "auto"
+    return known(text)
+
+
+def wlan_up(snapshot: Snapshot) -> list[Point]:
+    pairs: list[Point] = []
+    for band, radio in radios(snapshot):
+        on = radio_is_on(radio)
+        if on is not None:
+            pairs.append((int(on), {"asus.wlan.band": band}))
+    return pairs
+
+
+def wlan_info(snapshot: Snapshot) -> list[Point]:
+    """Each radio's settings; only the fields named here are read, never a
+    passphrase, key or RADIUS field."""
+    pairs = []
+    for band, radio in radios(snapshot):
+        found = {
+            "asus.wlan.ssid": known(radio.get("ssid")),
+            "asus.wlan.auth_mode": known(radio.get("auth_mode_x")),
+            "asus.wlan.channel": channel(radio.get("channel")),
+            "asus.wlan.bandwidth": BANDWIDTHS.get(str(radio.get("bw"))),
+            "asus.wlan.hidden": flag(radio.get("closed")),
+        }
+        attributes: Attributes = {"asus.wlan.band": band}
+        attributes.update({k: v for k, v in found.items() if v is not None})
+        pairs.append((1, attributes))
+    return pairs
+
+
+def guest_wlan_up(snapshot: Snapshot) -> list[Point]:
+    pairs: list[Point] = []
+    for band, index, network in guest_networks(snapshot):
+        on = guest_is_on(network)
+        if on is not None:
+            identity = {"asus.wlan.band": band, "asus.guest_wlan.index": index}
+            pairs.append((int(on), identity))
+    return pairs
+
+
+def guest_wlan_info(snapshot: Snapshot) -> list[Point]:
+    """Each guest network that is on; only the fields named here are read."""
+    pairs = []
+    for band, index, network in guest_networks(snapshot):
+        if guest_is_on(network) is not True:
+            continue
+        found = {
+            "asus.wlan.ssid": known(network.get("ssid")),
+            "asus.wlan.auth_mode": known(network.get("auth_mode_x")),
+            "asus.guest_wlan.lan_access": flag(network.get("lanaccess")),
+        }
+        attributes: Attributes = {
+            "asus.wlan.band": band,
+            "asus.guest_wlan.index": index,
+        }
+        attributes.update({k: v for k, v in found.items() if v is not None})
+        pairs.append((1, attributes))
+    return pairs
+
+
 # a boolean or info gauge has no unit, so no exporter suffixes its name (MET-3)
 INSTRUMENTS: tuple[Instrument, ...] = (
     Instrument(
@@ -722,11 +851,27 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     ),
     Instrument(
         "wan",
+        "asus.wan.active",
+        "gauge",
+        "",
+        "1 for the WAN unit internet traffic goes through",
+        wan_active,
+    ),
+    Instrument(
+        "wan",
         "asus.wan.info",
         "gauge",
         "",
-        "The WAN unit's address, gateway and protocol",
+        "The WAN unit's address, gateway, protocol and DNS servers",
         wan_info,
+    ),
+    Instrument(
+        "wan",
+        "asus.dualwan.info",
+        "gauge",
+        "",
+        "The dual-WAN switch, mode and priority",
+        dualwan_info,
     ),
     Instrument(
         "ports", "asus.port.up", "gauge", "", "1 when the port has a link", port_up
@@ -819,6 +964,31 @@ INSTRUMENTS: tuple[Instrument, ...] = (
         "s",
         "When the router's last speed test finished, in seconds since the epoch",
         speedtest_timestamp,
+    ),
+    Instrument("wlan", "asus.wlan.up", "gauge", "", "1 when the radio is on", wlan_up),
+    Instrument(
+        "wlan",
+        "asus.wlan.info",
+        "gauge",
+        "",
+        "The radio's SSID, security, channel and width",
+        wlan_info,
+    ),
+    Instrument(
+        "wlan",
+        "asus.guest_wlan.up",
+        "gauge",
+        "",
+        "1 when the guest network is on",
+        guest_wlan_up,
+    ),
+    Instrument(
+        "wlan",
+        "asus.guest_wlan.info",
+        "gauge",
+        "",
+        "A guest network's SSID, security and home network access",
+        guest_wlan_info,
     ),
 )
 

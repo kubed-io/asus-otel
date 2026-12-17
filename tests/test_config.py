@@ -109,6 +109,14 @@ def test_log_level_is_a_logging_level_name():
     assert "chatty" not in str(err.value)
 
 
+def test_client_hold_defaults_to_two_minutes_and_zero_turns_it_off():
+    """CFG-13."""
+    assert load_settings(BASE).client_hold == 120
+    assert load_settings(env(CLIENT_HOLD="0")).client_hold == 0
+    with pytest.raises(ConfigError, match="ASUS_OTEL_CLIENT_HOLD"):
+        load_settings(env(CLIENT_HOLD="-1"))
+
+
 def test_missing_required_names_the_variable():
     with pytest.raises(ConfigError, match="ASUS_OTEL_HOST"):
         load_settings({k: v for k, v in BASE.items() if k != "ASUS_OTEL_HOST"})
@@ -120,7 +128,9 @@ def test_environ_argument_ignores_the_process_environment(monkeypatch):
 
 
 def test_groups_cover_met_1():
-    met_1 = "router system temperature traffic wan ports clients client vpn speedtest"
+    met_1 = (
+        "router system temperature traffic wan ports clients client vpn speedtest wlan"
+    )
     assert set(met_1.split()) == ALL_GROUPS
     assert ALL_GROUPS - {"client"} == DEFAULT_GROUPS
     assert set(GROUPS) == ALL_GROUPS

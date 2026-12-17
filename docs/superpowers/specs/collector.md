@@ -55,6 +55,15 @@ a fresh update is always a new one. A reading the library returned from its cach
 is a failure under COL-6. The collector reads no private attribute of the library and does not
 subclass it.
 
+**COL-15.** The router's client list drops a connected device for a poll now and then,
+wired devices behind a switch most often, and sometimes gives a device's MAC as its name. The
+collector smooths the clients reading before the meters and the event detector see it. A client the
+router listed as connected (MET-11) within the last `ASUS_OTEL_CLIENT_HOLD` seconds (CFG-13) is
+reported as it was then, connected and over that connection, whether the router now lists it as
+disconnected or not at all. A client whose name is empty or is its own MAC keeps the last other
+name the router gave it while the process runs. A hold of 0 passes the reading through unchanged,
+names included. The hold is judged on the collector's monotonic clock (COL-5).
+
 ## Categories
 
 **COL-7.** Each metric group (MET-1) maps to the AsusRouter data categories it reads.

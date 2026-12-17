@@ -19,6 +19,7 @@ from asusrouter import AsusData
 from opentelemetry.logs import Logger, SeverityNumber
 from opentelemetry.util.types import AttributeValue
 
+from kubed.asus_otel.clients import connection_type, is_connected
 from kubed.asus_otel.collector import Snapshot
 from kubed.asus_otel.config import Settings
 from kubed.asus_otel.metrics import (
@@ -26,12 +27,14 @@ from kubed.asus_otel.metrics import (
     VPN_CATEGORIES,
     client_identity,
     clients,
-    connection_type,
     firmware_version,
-    is_connected,
+    guest_is_on,
+    guest_networks,
     link_rate,
     port_is_up,
     ports,
+    radio_is_on,
+    radios,
     uptime_seconds,
     vpn_is_up,
     vpn_slots,
@@ -109,6 +112,16 @@ def vpn_state(snapshot: Snapshot) -> Keyed:
         (name, unit): {"up": vpn_is_up(state)}
         for name, unit, state in vpn_slots(snapshot)
     }
+
+
+def wlan_state(snapshot: Snapshot) -> Keyed:
+    """Each radio by (band, None), each guest network by (band, index)."""
+    found: Keyed = {
+        (band, None): {"up": radio_is_on(radio)} for band, radio in radios(snapshot)
+    }
+    for band, index, network in guest_networks(snapshot):
+        found[(band, index)] = {"up": guest_is_on(network)}
+    return found
 
 
 def client_state(snapshot: Snapshot) -> Keyed:
@@ -192,6 +205,7 @@ class EventDetector:
             AsusData.WAN: (wan_state, self._wan),
             AsusData.PORTS: (port_state, self._ports),
             **dict.fromkeys(VPN_DATA, (vpn_state, self._vpn)),
+            **dict.fromkeys((AsusData.WLAN, AsusData.GWLAN), (wlan_state, self._wlan)),
         }
         if self._client_events:
             self._keyed[AsusData.CLIENTS] = (client_state, self._clients)
@@ -356,6 +370,33 @@ class EventDetector:
                         {"asus.vpn.type": name, "asus.vpn.unit": unit},
                         {"up": (before, after)},
                     ),
+                )
+            )
+        return events
+
+    def _wlan(
+        self, _snapshot: Snapshot, previous: Keyed, current: Keyed
+    ) -> list[Event]:
+        # on or off only: a setting that changes, or a slot that appears, is no such
+        # change
+        events = []
+        for (band, index), state in current.items():
+            before = previous.get((band, index), {}).get("up")
+            after = state["up"]
+            if before is None or after is None or before == after:
+                continue
+            identity: dict[str, AttributeValue] = {"asus.wlan.band": band}
+            what = f"{band} radio"
+            if index is not None:
+                identity["asus.guest_wlan.index"] = index
+                what = f"{band} guest network {index}"
+            direction = "on" if after else "off"
+            events.append(
+                Event(
+                    "asus.wlan.changed",
+                    INFO if after else WARN,
+                    f"{self._router} {what} turned {direction}.",
+                    change_attributes(identity, {"up": (before, after)}),
                 )
             )
         return events
