@@ -76,7 +76,8 @@ async def collector_over_fake() -> AsyncIterator[MakeCollector]:
     """Start a real Collector over the fake router; closed at teardown.
 
     `groups` become ASUS_OTEL_CATEGORIES; `readings` replace the recorded fixtures by
-    category; the fake's requests reach the collector's tracker as the library's would.
+    category; the fake's requests reach the collector's tracker as the library's would;
+    `clock`, when given, is the collector's monotonic clock.
     """
     collectors: list[Collector] = []
 
@@ -86,6 +87,7 @@ async def collector_over_fake() -> AsyncIterator[MakeCollector]:
         readings: Mapping[AsusData, Any] | None = None,
         observer: ReadObserver | None = None,
         script: Iterable[Step] = (),
+        clock: Callable[[], float] | None = None,
     ) -> tuple[Collector, FakeAsusRouter]:
         settings = load_settings(
             {**ROUTER_ENV, "ASUS_OTEL_CATEGORIES": ",".join(groups)}
@@ -104,7 +106,10 @@ async def collector_over_fake() -> AsyncIterator[MakeCollector]:
             made.append(fake)
             return fake
 
-        collector = Collector(settings, router_factory=factory, observer=observer)
+        timing = {} if clock is None else {"clock": clock}
+        collector = Collector(
+            settings, router_factory=factory, observer=observer, **timing
+        )
         collectors.append(collector)
         await collector.start()
         return collector, made[0]

@@ -138,8 +138,13 @@ def firmware_update_available(snapshot: Snapshot) -> list[Point]:
     return [(int(state), attributes)]
 
 
+def uptime_seconds(snapshot: Snapshot) -> float | int | None:
+    """Seconds since the router booted, as the router counts them."""
+    return number((reading(snapshot, AsusData.BOOTTIME) or {}).get("uptime"))
+
+
 def uptime(snapshot: Snapshot) -> list[Point]:
-    seconds = number((reading(snapshot, AsusData.BOOTTIME) or {}).get("uptime"))
+    seconds = uptime_seconds(snapshot)
     return [] if seconds is None else [(float(seconds), {})]
 
 
@@ -365,6 +370,11 @@ CONNECTION_TYPES = {
 }
 
 
+def connection_type(client: AsusClient) -> str | None:
+    """The client's connection as MET-11 names it (`wired`, `wifi_2ghz`, …)."""
+    return CONNECTION_TYPES.get(getattr(client.connection, "type", None))
+
+
 def clients(snapshot: Snapshot) -> list[AsusClient]:
     return [
         found
@@ -385,12 +395,12 @@ def clients_connected(snapshot: Snapshot) -> list[Point]:
     if not found and reading(snapshot, AsusData.CLIENTS) is None:
         return []
     counts: dict[tuple[str, str], int] = {}
-    for connection_type, name in CONNECTION_TYPES.items():
-        if connection_type is not ConnectionType.DISCONNECTED:
+    for kind, name in CONNECTION_TYPES.items():
+        if kind is not ConnectionType.DISCONNECTED:
             for guest in ("false",) if name == "wired" else ("false", "true"):
                 counts[(name, guest)] = 0
     for client in found:
-        name = CONNECTION_TYPES.get(client.connection.type)
+        name = connection_type(client)
         if is_connected(client) and name not in (None, "disconnected"):
             guest = "true" if getattr(client.connection, "guest", None) else "false"
             counts[(name, guest)] = counts.get((name, guest), 0) + 1
@@ -427,7 +437,7 @@ def client_rssi(snapshot: Snapshot) -> list[Point]:
     pairs = []
     for client in clients(snapshot):
         attributes = client_identity(client)
-        band = CONNECTION_TYPES.get(client.connection.type)
+        band = connection_type(client)
         if attributes is not None and is_connected(client) and band is not None:
             attributes["asus.connection.type"] = band
             pairs.append((getattr(client.connection, "rssi", None), attributes))

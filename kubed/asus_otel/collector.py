@@ -73,6 +73,8 @@ class Snapshot:
     model: str | None
     # deep copies: the library edits its previous reading in place
     readings: Mapping[AsusData, Any]
+    # when each reading was returned, on the collector's monotonic clock
+    read_at: Mapping[AsusData, float]
 
 
 class ReadObserver(Protocol):
@@ -383,17 +385,18 @@ class Collector:
         self._last_poll_started = started
         taken_at = datetime.now(UTC)
         readings: dict[AsusData, Any] = {}
+        read_at: dict[AsusData, float] = {}
         if not self._logged_in and not self._login_unreported:
             if self._retry_at is not None and self._retry_at - started > CLOCK_SLACK:
                 # backing off after a refusal (COL-10): down, and no attempt
-                return self._publish(taken_at, readings)
+                return self._publish(taken_at, readings, read_at)
             await self._login()
         if self._login_unreported:
             self._login_unreported = False
             self._report_login(started)
         if self._logged_in:
-            await self._read_all(readings, started)
-        return self._publish(taken_at, readings)
+            await self._read_all(readings, read_at, started)
+        return self._publish(taken_at, readings, read_at)
 
     def _report_login(self, started: float) -> None:
         if self._login_error is None:
@@ -425,7 +428,12 @@ class Collector:
         log.log(level if streak != self._failing else logging.DEBUG, "%s", line)
         self._failing = streak
 
-    async def _read_all(self, readings: dict[AsusData, Any], started: float) -> None:
+    async def _read_all(
+        self,
+        readings: dict[AsusData, Any],
+        read_at: dict[AsusData, float],
+        started: float,
+    ) -> None:
         for category in [c for c in self._categories if c in self._supported]:
             outcome, reading, exc = await self._read(category)
             retire = outcome is ReadOutcome.UNSUPPORTED and (
@@ -434,6 +442,7 @@ class Collector:
             )
             if outcome is ReadOutcome.OK:
                 readings[category] = reading
+                read_at[category] = self._clock()
             elif retire and category in self._unread:
                 self._supported -= {category}
                 log.info(
@@ -457,12 +466,18 @@ class Collector:
             g for g, cs in GROUPS.items() if g in enabled and category in cs
         )
 
-    def _publish(self, taken_at: datetime, readings: dict[AsusData, Any]) -> Snapshot:
+    def _publish(
+        self,
+        taken_at: datetime,
+        readings: dict[AsusData, Any],
+        read_at: dict[AsusData, float],
+    ) -> Snapshot:
         snapshot = Snapshot(
             taken_at=taken_at,
             up=bool(readings),  # a category read means a login held this poll
             model=self._model,
             readings=MappingProxyType(readings),
+            read_at=MappingProxyType(read_at),
         )
         self._latest = snapshot
         if snapshot.up:

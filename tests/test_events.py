@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from asusrouter import AsusData
@@ -48,18 +48,33 @@ def settings(**env: str) -> Settings:
     return load_settings({**ROUTER_ENV, "ASUS_OTEL_NAME": "edge", **env})
 
 
+class Clock:
+    """The collector's monotonic clock, moved by hand."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
 class Watched:
     """A real Collector over the fake, its snapshots fed to an EventDetector."""
 
-    def __init__(self, collector: Collector, fake: FakeAsusRouter, detector: Any):
+    def __init__(
+        self, collector: Collector, fake: FakeAsusRouter, detector: Any, clock: Clock
+    ):
         self.collector = collector
         self.fake = fake
+        self.clock = clock
         self.seen: list[list[Event]] = []
         collector.subscribe(
             lambda snapshot: self.seen.append(detector.observe(snapshot))
         )
 
-    async def poll(self) -> list[Event]:
+    async def poll(self, after: float = 0) -> list[Event]:
+        """Poll `after` seconds later on the collector's clock."""
+        self.clock.now += after
         await self.collector.poll_once()
         return self.seen[-1]
 
@@ -78,8 +93,9 @@ class Watched:
 async def watched(
     make: MakeCollector, groups: tuple[str, ...] = ALL_GROUPS, **env: str
 ) -> Watched:
-    collector, fake = await make(groups)
-    return Watched(collector, fake, EventDetector(settings(**env)))
+    clock = Clock()
+    collector, fake = await make(groups, clock=clock)
+    return Watched(collector, fake, EventDetector(settings(**env)), clock)
 
 
 def names(events: list[Event]) -> list[str]:
@@ -90,6 +106,17 @@ def only(events: list[Event], name: str) -> Event:
     found = [event for event in events if event.name == name]
     assert len(found) == 1, names(events)
     return found[0]
+
+
+def set_boot(uptime: int, clock: datetime | None = None) -> Callable[[Any], None]:
+    """The router's uptime and, when given, its clock's idea of the boot time."""
+
+    def change(boot: Any) -> None:
+        boot["uptime"] = uptime
+        if clock is not None:
+            boot["datetime"] = clock
+
+    return change
 
 
 def set_wan_ip(ip: str) -> Callable[[Any], None]:
@@ -192,15 +219,14 @@ async def test_reboot_with_new_wan_ip_reports_each_change_once(collector_over_fa
     assert await run.poll() == []
 
     run.fail_next_poll()
-    down = await run.poll()
+    down = await run.poll(INTERVAL)
     assert [(e.name, e.severity) for e in down] == [
         ("asus.router.unreachable", SeverityNumber.WARN)
     ]
 
-    booted = run.fake.fixtures[AsusData.BOOTTIME]["datetime"] + timedelta(minutes=10)
-    run.edit(AsusData.BOOTTIME, lambda boot: boot.update(datetime=booted, uptime=95))
+    run.edit(AsusData.BOOTTIME, set_boot(95))
     run.edit(AsusData.WAN, set_wan_ip(NEW_IP))
-    back = await run.poll()
+    back = await run.poll(INTERVAL)
 
     assert names(back) == [
         "asus.router.reachable",
@@ -210,27 +236,105 @@ async def test_reboot_with_new_wan_ip_reports_each_change_once(collector_over_fa
     assert only(back, "asus.router.reachable").severity is SeverityNumber.INFO
     rebooted = only(back, "asus.router.rebooted")
     assert rebooted.severity is SeverityNumber.INFO
-    assert rebooted.attributes == {
-        "previous.boot_time": "2026-12-16T17:09:45+00:00",
-        "current.boot_time": "2026-12-16T17:19:45+00:00",
-    }
+    assert rebooted.attributes == {"previous.uptime": 20658, "current.uptime": 95}
     assert only(back, "asus.wan.changed").attributes["current.ip"] == NEW_IP
-    assert await run.poll() == []
+    run.edit(AsusData.BOOTTIME, set_boot(95 + INTERVAL))
+    assert await run.poll(INTERVAL) == []
 
 
-async def test_boot_time_within_two_intervals_is_no_reboot(collector_over_fake):
+async def test_short_reboot_is_the_uptime_going_back(collector_over_fake):
     run = await watched(collector_over_fake, ())
     await run.poll()
-    boot = run.fake.fixtures[AsusData.BOOTTIME]["datetime"]
+    run.edit(AsusData.BOOTTIME, set_boot(95))
 
-    later = boot + timedelta(seconds=2 * INTERVAL)
-    run.edit(AsusData.BOOTTIME, lambda reading: reading.update(datetime=later))
-    assert await run.poll() == []
+    rebooted = only(await run.poll(INTERVAL), "asus.router.rebooted")
 
-    # compared with the last reading, not the first
-    later = boot + timedelta(seconds=4 * INTERVAL + 1)
-    run.edit(AsusData.BOOTTIME, lambda reading: reading.update(datetime=later))
-    assert names(await run.poll()) == ["asus.router.rebooted"]
+    assert rebooted.attributes == {"previous.uptime": 20658, "current.uptime": 95}
+    # the boot time in the body is the collector's clock less the uptime
+    stated = datetime.fromisoformat(rebooted.body.split("about ")[1].rstrip("."))
+    booted = datetime.now(UTC) - timedelta(seconds=95)
+    assert abs(stated - booted) < timedelta(seconds=5)
+
+
+async def test_router_clock_jump_is_no_reboot(collector_over_fake):
+    run = await watched(collector_over_fake, ())
+    await run.poll()
+    ntp = run.fake.fixtures[AsusData.BOOTTIME]["datetime"] + timedelta(days=1)
+    run.edit(AsusData.BOOTTIME, set_boot(20658 + INTERVAL, ntp))
+
+    assert await run.poll(INTERVAL) == []
+
+
+async def test_reboot_on_a_wrong_clock_is_reported_once(collector_over_fake):
+    run = await watched(collector_over_fake, ())
+    await run.poll()
+    # stock firmware boots on its build date until NTP syncs
+    stale = datetime(2018, 5, 5, tzinfo=UTC)
+    run.edit(AsusData.BOOTTIME, set_boot(95, stale))
+    assert names(await run.poll(INTERVAL)) == ["asus.router.rebooted"]
+
+    synced = datetime.now(UTC) - timedelta(seconds=95 + INTERVAL)
+    run.edit(AsusData.BOOTTIME, set_boot(95 + INTERVAL, synced))
+    assert await run.poll(INTERVAL) == []
+
+
+async def test_reboot_hidden_by_an_outage_is_reported(collector_over_fake):
+    run = await watched(collector_over_fake, ())
+    run.edit(AsusData.BOOTTIME, set_boot(300))
+    await run.poll()
+    run.fail_next_poll()
+    await run.poll(INTERVAL)
+
+    # 600 s after the last reading the uptime is 500, not 900: it rebooted 500 s ago,
+    # though the uptime never went back
+    run.edit(AsusData.BOOTTIME, set_boot(500))
+    back = await run.poll(600 - INTERVAL)
+
+    assert names(back) == ["asus.router.reachable", "asus.router.rebooted"]
+    assert only(back, "asus.router.rebooted").attributes == {
+        "previous.uptime": 300,
+        "current.uptime": 500,
+    }
+
+
+async def test_slow_reads_after_the_uptime_do_not_look_like_a_reboot(
+    collector_over_fake,
+):
+    run = await watched(collector_over_fake, ("wan",))
+    await run.poll()
+    read = run.fake.async_get_data
+
+    async def slow_wan(datatype: AsusData, force: bool = False) -> Any:
+        value = await read(datatype, force)
+        if datatype is AsusData.WAN:
+            run.clock.now += 150  # reads after BOOTTIME timing out
+        return value
+
+    run.fake.async_get_data = slow_wan  # type: ignore[method-assign]
+    run.edit(AsusData.BOOTTIME, set_boot(20658 + INTERVAL))
+
+    # the uptime is measured against when it was read, not when the poll ended
+    assert await run.poll(INTERVAL) == []
+
+
+async def test_uptime_within_two_intervals_of_expected_is_no_reboot(
+    collector_over_fake,
+):
+    run = await watched(collector_over_fake, ())
+    run.edit(AsusData.BOOTTIME, set_boot(1000))
+    await run.poll()
+
+    # exactly two intervals short of the 600 s that passed: within the slack
+    run.edit(AsusData.BOOTTIME, set_boot(1000 + 600 - 2 * INTERVAL))
+    assert await run.poll(600) == []
+
+    # compared with the last reading: short of it by less than the slack, though
+    # more than two intervals short of the first
+    run.edit(AsusData.BOOTTIME, set_boot(1540 + 600 - 2 * INTERVAL + 1))
+    assert await run.poll(600) == []
+
+    run.edit(AsusData.BOOTTIME, set_boot(2081 + 600 - 2 * INTERVAL - 1))
+    assert names(await run.poll(600)) == ["asus.router.rebooted"]
 
 
 async def test_firmware_change_names_both_versions(collector_over_fake):
@@ -306,6 +410,26 @@ async def test_port_rate_change_and_vpn_change(collector_over_fake):
     assert vpn.attributes["current.up"] is True
 
 
+async def test_vpn_down_after_an_unknown_state_is_still_reported(collector_over_fake):
+    run = await watched(collector_over_fake, ("vpn",))
+    await run.poll()
+
+    def server(state: AsusOVPNServer) -> Callable[[Any], None]:
+        return lambda reading: reading[1].update(state=state)
+
+    run.edit(AsusData.OPENVPN_SERVER, server(AsusOVPNServer.UNKNOWN))
+    assert await run.poll() == []
+
+    # compared with the last known state, up, not with the unknown one
+    run.edit(AsusData.OPENVPN_SERVER, server(AsusOVPNServer.DISCONNECTED))
+    vpn = only(await run.poll(), "asus.vpn.changed")
+    assert vpn.severity is SeverityNumber.WARN
+    assert (vpn.attributes["previous.up"], vpn.attributes["current.up"]) == (
+        True,
+        False,
+    )
+
+
 # EVT-8
 
 
@@ -339,7 +463,8 @@ async def test_client_events_only_when_enabled(collector_over_fake):
         "asus.connection.type": "wifi_5ghz",
     }
     left = only(events, "asus.client.disconnected")
-    assert left.severity is SeverityNumber.WARN
+    # a phone leaving is no outage (EVT-4)
+    assert left.severity is SeverityNumber.INFO
     # where it was: its last address and connection type
     assert left.attributes == {
         "asus.client.mac": "02:00:00:00:00:02",
@@ -367,9 +492,9 @@ async def test_ordinary_movement_raises_nothing(collector_over_fake):
         result["download"]["bandwidth"] = 90_000_000
 
     def boot_jitter(boot: Any) -> None:
-        # the library computes boot time from uptime each poll: a second either way
+        # a second short of the interval that passed, and the router's clock a second on
         boot.update(datetime=boot["datetime"] + timedelta(seconds=1))
-        boot["uptime"] += INTERVAL
+        boot["uptime"] += INTERVAL - 1
 
     def rssi(clients: Any) -> None:
         clients["02:00:00:00:00:02"].connection.rssi = -70
@@ -382,7 +507,7 @@ async def test_ordinary_movement_raises_nothing(collector_over_fake):
     run.edit(AsusData.BOOTTIME, boot_jitter)
     run.edit(AsusData.CLIENTS, rssi)
 
-    assert await run.poll() == []
+    assert await run.poll(INTERVAL) == []
 
 
 # EVT-1

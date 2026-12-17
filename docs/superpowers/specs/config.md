@@ -52,7 +52,8 @@ less than the interval.
 from MET-1's group names. The default is every group except `client`.
 
 **CFG-8.** *(proposed)* `ASUS_OTEL_CLIENT_EVENTS` turns on the client connected and disconnected
-events (EVT-8). Default `false`.
+events (EVT-8). Default `false`. The events come from the client list, which is read only when
+the `clients` or `client` group is enabled (CFG-7); with both off, this setting has no effect.
 
 ## Output
 

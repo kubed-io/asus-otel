@@ -38,8 +38,9 @@ cancellation. Polls start every `ASUS_OTEL_INTERVAL` seconds, measured from the 
 a poll that overruns, by however long its reads took, delays the next rather than overlapping it.
 
 **COL-5.** *(proposed)* A poll produces a snapshot: the reading of each category that succeeded,
-and the time it was taken. The meters and the event detector read only the latest snapshot; no
-meter callback ever calls the router.
+when each read returned on the collector's monotonic clock, and the time it was taken. The meters
+read only the latest snapshot, and the event detector each snapshot as it is taken; no meter
+callback ever calls the router.
 
 **COL-6.** *(proposed)* A category that fails keeps its previous reading out of the snapshot: its
 instruments report nothing for that poll rather than a stale value. The other categories are

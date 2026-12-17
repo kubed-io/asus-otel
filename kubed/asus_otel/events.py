@@ -11,7 +11,7 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import timedelta
 from types import MappingProxyType
 from typing import Any
 
@@ -22,17 +22,17 @@ from opentelemetry.util.types import AttributeValue
 from kubed.asus_otel.collector import Snapshot
 from kubed.asus_otel.config import Settings
 from kubed.asus_otel.metrics import (
-    CONNECTION_TYPES,
     MBIT,
     VPN_CATEGORIES,
     client_identity,
     clients,
+    connection_type,
     firmware_version,
     is_connected,
     link_rate,
     port_is_up,
     ports,
-    reading,
+    uptime_seconds,
     vpn_is_up,
     vpn_slots,
     wan_fields,
@@ -49,6 +49,9 @@ State = dict[str, Value]
 # each thing's state by its identity: a WAN unit, a port, a VPN slot, a client
 Keyed = dict[Any, State]
 Extract = Callable[[Snapshot], Keyed]
+
+# every category holding VPN slots
+VPN_DATA = frozenset({*(c for c, _ in VPN_CATEGORIES), AsusData.VPNC})
 
 
 @dataclass(frozen=True)
@@ -87,12 +90,6 @@ def firmware_state(snapshot: Snapshot) -> Keyed:
     return {None: {"version": firmware_version(snapshot)}}
 
 
-def boot_time(snapshot: Snapshot) -> datetime | None:
-    """When the router booted, as the library states it: its clock less the uptime."""
-    found = (reading(snapshot, AsusData.BOOTTIME) or {}).get("datetime")
-    return found if isinstance(found, datetime) and found.tzinfo is not None else None
-
-
 def wan_state(snapshot: Snapshot) -> Keyed:
     return {
         str(unit): {"connected": wan_is_connected(found), **wan_fields(found)}
@@ -126,7 +123,7 @@ def client_state(snapshot: Snapshot) -> Keyed:
             "connected": is_connected(client),
             "name": identity.get("asus.client.name"),
             "ip": address if isinstance(address, str) and address else None,
-            "type": CONNECTION_TYPES.get(getattr(connection, "type", None)),
+            "type": connection_type(client),
         }
     return found
 
@@ -184,17 +181,17 @@ class EventDetector:
 
     def __init__(self, settings: Settings) -> None:
         self._router = settings.router_name
-        self._reboot_after = timedelta(seconds=2 * settings.interval)
+        self._slack = 2 * settings.interval
         self._client_events = settings.client_events
         self._up: bool | None = None
-        self._boot: datetime | None = None
+        # the last BOOTTIME reading's uptime, and when the collector's clock read it
+        self._uptime: tuple[float | int, float] | None = None
         self._last: dict[AsusData, Keyed] = {}
         self._keyed: dict[AsusData, tuple[Extract, Compare]] = {
             AsusData.FIRMWARE: (firmware_state, self._firmware),
             AsusData.WAN: (wan_state, self._wan),
             AsusData.PORTS: (port_state, self._ports),
-            **{c: (vpn_state, self._vpn) for c, _ in VPN_CATEGORIES},
-            AsusData.VPNC: (vpn_state, self._vpn),
+            **dict.fromkeys(VPN_DATA, (vpn_state, self._vpn)),
         }
         if self._client_events:
             self._keyed[AsusData.CLIENTS] = (client_state, self._clients)
@@ -204,12 +201,12 @@ class EventDetector:
         events = self._reachability(snapshot.up)
         for category in snapshot.readings:
             if category is AsusData.BOOTTIME:
-                events += self._rebooted(boot_time(narrowed(snapshot, category)))
+                events += self._rebooted(snapshot)
             elif category in self._keyed:
                 extract, compare = self._keyed[category]
                 current = extract(narrowed(snapshot, category))
                 previous = self._last.get(category)
-                self._last[category] = current
+                self._last[category] = self._remembered(category, previous, current)
                 if previous is not None:
                     events += compare(snapshot, previous, current)
         return events
@@ -235,21 +232,45 @@ class EventDetector:
             )
         ]
 
-    def _rebooted(self, boot: datetime | None) -> list[Event]:
-        # the library computes the boot time from the uptime each poll, so it jitters by
-        # a second; only a move later than two intervals is a reboot (EVT-6)
-        if boot is None:
+    def _remembered(
+        self, category: AsusData, previous: Keyed | None, current: Keyed
+    ) -> Keyed:
+        """What the next reading is compared with. A VPN slot keeps its last known up:
+        up, then unknown, then down is still a VPN going down."""
+        if category not in VPN_DATA:
+            return current
+        kept = dict(previous or {})
+        kept.update({key: s for key, s in current.items() if s["up"] is not None})
+        return kept
+
+    def _rebooted(self, snapshot: Snapshot) -> list[Event]:
+        """EVT-6, from the uptime and the collector's monotonic clock at the reading,
+        never the router's clock: its time steps when NTP syncs, and a stock router
+        boots on a clock years old.
+
+        A reboot is the uptime going back (rule A), or falling more than two intervals
+        behind what the time since the last reading adds to it (rule B), which catches
+        a reboot hidden by an outage longer than the uptime it ended at.
+        """
+        seconds = uptime_seconds(narrowed(snapshot, AsusData.BOOTTIME))
+        if seconds is None:
             return []
-        previous, self._boot = self._boot, boot
-        if previous is None or boot - previous <= self._reboot_after:
+        now = snapshot.read_at[AsusData.BOOTTIME]
+        last, self._uptime = self._uptime, (seconds, now)
+        if last is None:
             return []
-        when = boot.isoformat()
+        before, then = last
+        expected = before + (now - then)
+        if not (seconds < before or seconds + self._slack < expected):
+            return []
+        booted = snapshot.taken_at - timedelta(seconds=seconds)
+        when = booted.replace(microsecond=0).isoformat()
         return [
             Event(
                 "asus.router.rebooted",
                 INFO,
-                f"{self._router} rebooted at {when}.",
-                {"previous.boot_time": previous.isoformat(), "current.boot_time": when},
+                f"{self._router} rebooted at about {when}.",
+                {"previous.uptime": before, "current.uptime": seconds},
             )
         ]
 
@@ -343,7 +364,7 @@ class EventDetector:
         self, _snapshot: Snapshot, previous: Keyed, current: Keyed
     ) -> list[Event]:
         # a client the router no longer lists has left; one it lists for the first time
-        # and connected has joined
+        # and connected has joined. Both are INFO: a phone leaving is no outage (EVT-4)
         events = []
         for mac in {*previous, *current}:
             before = previous.get(mac, {})
@@ -365,12 +386,12 @@ class EventDetector:
             who = where.get("name") or mac
             if now:
                 over = where.get("type") or "an unknown connection"
-                name, severity = "asus.client.connected", INFO
+                name = "asus.client.connected"
                 body = f"{who} connected to {self._router} over {over}."
             else:
-                name, severity = "asus.client.disconnected", WARN
+                name = "asus.client.disconnected"
                 body = f"{who} disconnected from {self._router}."
-            events.append(Event(name, severity, body, attributes))
+            events.append(Event(name, INFO, body, attributes))
         return sorted(
             events, key=lambda event: str(event.attributes["asus.client.mac"])
         )
