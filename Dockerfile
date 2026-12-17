@@ -39,6 +39,9 @@ COPY . .
 RUN <<'SHELL'
 set -eu
 git config --global --add safe.directory /app
+# .dockerignore leaves tracked files out of the context, which git sees as deleted and
+# setuptools_scm reads as a dirty tree (a bumped dev version). Restore them.
+git checkout -- .
 pip install --no-cache-dir .
 # pip is a build tool and does not belong in the production image.
 pip uninstall --yes pip
