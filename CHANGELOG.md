@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-17
+
 ### Changed
 
 - Profiles cost far less CPU: 20 samples a second and one upload a minute, set with `ASUS_OTEL_PROFILE_SAMPLE_RATE`.
