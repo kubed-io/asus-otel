@@ -9,6 +9,9 @@ import os
 import re
 import signal
 import socket
+import subprocess
+import sys
+import threading
 import time
 from collections.abc import Iterator
 from typing import Any
@@ -189,6 +192,29 @@ def test_log_lines_are_one_line_without_tracebacks(capsys):
     assert PASSWORD not in out
 
 
+@pytest.mark.usefixtures("router_env")
+def test_a_malformed_otlp_header_is_logged_without_its_value(
+    monkeypatch: pytest.MonkeyPatch, capsys
+):
+    """The SDK names a header it cannot parse; the line keeps the name, not the value."""
+    monkeypatch.setenv(
+        "OTEL_EXPORTER_OTLP_HEADERS", "Authorization: Bearer FAKE-TOKEN-123"
+    )
+
+    async def builds_an_exporter(_settings: Settings, **_: Any) -> int:
+        telemetry_module.OTLPLogExporter().shutdown()
+        return 0
+
+    monkeypatch.setattr(main, "run", builds_an_exporter)
+    assert cli([]) == 0
+    out = capsys.readouterr().out
+    assert "Header format invalid" in out
+    assert "Authorization" in out
+    assert "<redacted>" in out
+    assert "FAKE-TOKEN-123" not in out
+    assert "Bearer" not in out
+
+
 # RUN-2
 
 
@@ -309,6 +335,8 @@ async def test_sigterm_disconnects_flushes_and_exits_zero_within_ten_seconds():
     task = asyncio.create_task(run(s, router_factory=routers, telemetry=telemetry))
     await asyncio.wait_for(routers.reading.wait(), 5)
     started = time.monotonic()
+    # the signal goes to the main thread, where run() installed its handlers
+    assert threading.current_thread() is threading.main_thread()
     os.kill(os.getpid(), signal.SIGTERM)
     assert await asyncio.wait_for(task, 15) == 0
     assert time.monotonic() - started < 10
@@ -349,3 +377,62 @@ async def test_client_events_without_a_client_group_warn_once(
     warnings = [r for r in caplog.records if "ASUS_OTEL_CLIENT_EVENTS" in r.message]
     assert len(warnings) == 1
     assert warnings[0].levelno == logging.WARNING
+
+
+# the child: the real cli(), whose asyncio.run() teardown waits on a job that never ends
+HANGING_TEARDOWN = """
+import asyncio, os, signal, sys, threading, time
+from opentelemetry.sdk.logs.export import InMemoryLogRecordExporter, SimpleLogRecordProcessor
+from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+from kubed.asus_otel import main
+from kubed.asus_otel.telemetry import start_telemetry
+from tests.fake_router import FakeAsusRouter, fixtures
+
+main.SHUTDOWN_SECONDS = float(sys.argv[1])
+real_run = main.run
+
+def signalled():
+    os.write(1, f"sigterm {time.monotonic()}\\n".encode())
+    os.kill(os.getpid(), signal.SIGTERM)
+
+async def run(settings, **kwargs):
+    telemetry = start_telemetry(
+        settings,
+        metric_reader=InMemoryMetricReader(),
+        log_processor=SimpleLogRecordProcessor(InMemoryLogRecordExporter()),
+    )
+    loop = asyncio.get_running_loop()
+    # shutdown_default_executor() waits for this, with no timeout on 3.11
+    loop.run_in_executor(None, threading.Event().wait)
+    loop.call_later(0.2, signalled)
+    return await real_run(
+        settings, router_factory=lambda **k: FakeAsusRouter(fixtures(), **k), **kwargs
+    )
+
+main.run = run
+sys.exit(main.cli([]))
+"""
+
+
+def test_the_process_exits_0_at_the_deadline_when_teardown_hangs():
+    """RUN-6: asyncio.run()'s own teardown is held to the deadline too."""
+    budget = 3.0
+    env = {
+        **{k: v for k, v in os.environ.items() if not k.startswith("ASUS_OTEL_")},
+        **ROUTER_ENV,
+        "ASUS_OTEL_HEALTH_PORT": str(free_port()),
+    }
+    child = subprocess.run(
+        [sys.executable, "-c", HANGING_TEARDOWN, str(budget)],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=20,
+        check=False,
+    )
+    ended = time.monotonic()
+    assert child.returncode == 0, child.stdout + child.stderr
+    (signalled,) = re.findall(r"^sigterm ([0-9.]+)$", child.stdout, re.M)
+    assert ended - float(signalled) < budget + 1
+    assert "stopped in" in child.stdout
+    assert "shutdown deadline" in child.stdout

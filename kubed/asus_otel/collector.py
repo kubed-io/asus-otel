@@ -299,11 +299,6 @@ class Collector:
         return self._consecutive_failures
 
     @property
-    def logged_in(self) -> bool:
-        """Whether the session holds a login now."""
-        return self._logged_in
-
-    @property
     def login_error(self) -> str | None:
         """The last login attempt's error type; None after a good one (COL-11)."""
         return None if self._login_error is None else error_type(self._login_error)

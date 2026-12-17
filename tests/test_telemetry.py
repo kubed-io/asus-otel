@@ -293,3 +293,44 @@ def test_profiles_refused_warns_once_without_the_address(
     (record,) = _warnings(caplog)
     assert cause in record.getMessage()
     assert ADDRESS not in caplog.text
+
+
+def test_shutdown_skips_a_step_with_no_time_left(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    order: list[str] = []
+    telemetry = start_telemetry(
+        settings(),
+        metric_reader=Recording(order),
+        log_processor=RecordingProcessor(order, InMemoryLogRecordExporter()),
+    )
+    with caplog.at_level(logging.WARNING):
+        telemetry.shutdown(0)
+    assert order == []
+    messages = [r.getMessage() for r in caplog.records]
+    assert sum("skipped" in m for m in messages) == 3
+    assert not [m for m in messages if "did not finish" in m]
+
+
+def test_providers_leave_shutdown_to_telemetry_at_exit() -> None:
+    """Telemetry.shutdown owns shutdown: the SDK's own atexit handlers never run it."""
+    code = (
+        "from opentelemetry.sdk.logs.export import (\n"
+        "    InMemoryLogRecordExporter, SimpleLogRecordProcessor)\n"
+        "from kubed.asus_otel.config import load_settings\n"
+        "from kubed.asus_otel.telemetry import start_telemetry\n"
+        "from tests.conftest import Recording, RecordingProcessor\n"
+        "class Order(list):\n"
+        "    def append(self, item):\n"
+        "        print(item)\n"
+        "s = load_settings({'ASUS_OTEL_HOST': 'router.example.com',"
+        " 'ASUS_OTEL_USERNAME': 'u', 'ASUS_OTEL_PASSWORD': 'p'})\n"
+        "order = Order()\n"
+        "start_telemetry(s, metric_reader=Recording(order),"
+        " log_processor=RecordingProcessor(order, InMemoryLogRecordExporter()))\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == ""

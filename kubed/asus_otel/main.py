@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import atexit
 import contextlib
 import logging
+import os
+import re
 import signal
 import sys
+import threading
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any, TextIO
@@ -38,6 +42,9 @@ PROG = "asus-otel"
 SCOPE = "kubed.asus_otel"
 # RUN-5: their request lines can carry a session token
 LIBRARIES = ("asusrouter", "aiohttp", "urllib3")
+# the SDK's header parser quotes a header it cannot parse, value and all
+HEADER_LOGGER = "opentelemetry.util.re"
+HEADER_NAME = re.compile(r"[^=:\s]*")
 SIGNALS = (signal.SIGTERM, signal.SIGINT)
 # RUN-6: from the signal to the exit, on one monotonic deadline
 SHUTDOWN_SECONDS = 10.0
@@ -66,6 +73,27 @@ class _OneLine(logging.Formatter):
         return " ".join(line.splitlines())
 
 
+class _HeaderValues(logging.Filter):
+    """Keeps the SDK's malformed-header warning, with the header's name only.
+
+    A header in ``OTEL_EXPORTER_OTLP_HEADERS`` is often a credential; the warning names
+    the header, and the rest of it becomes ``<redacted>``.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args if isinstance(record.args, tuple) else (record.args,)
+        record.args = tuple(
+            _named(arg) if isinstance(arg, str) else "<redacted>" for arg in args
+        )
+        return True
+
+
+def _named(header: str) -> str:
+    match = HEADER_NAME.match(header.strip())
+    name = match.group() if match else ""
+    return f"{name} <redacted>" if name else "<redacted>"
+
+
 class _Stdout(logging.StreamHandler):  # type: ignore[type-arg]
     """The process's one handler, so a second setup replaces it."""
 
@@ -82,6 +110,9 @@ def configure_logging(level: str) -> None:
     held = max(logging.WARNING, logging.getLevelNamesMapping()[level])
     for name in LIBRARIES:
         logging.getLogger(name).setLevel(held)
+    headers = logging.getLogger(HEADER_LOGGER)
+    if not any(isinstance(f, _HeaderValues) for f in headers.filters):
+        headers.addFilter(_HeaderValues())
 
 
 # RUN-1, RUN-4, RUN-6: run
@@ -96,9 +127,52 @@ def _warn_client_events(settings: Settings) -> None:
         )
 
 
-async def _stopped_at(stop: asyncio.Event) -> float:
+class Watchdog:
+    """RUN-6's backstop: exit 0 at the deadline, whatever is still running then.
+
+    ``run`` returns within the deadline, but asyncio.run() then cancels and awaits the
+    library's leftover tasks and joins the default executor (unbounded on 3.11), where
+    a stalled name lookup can sit. Once armed, a daemon timer flushes the streams and
+    ends the process at the deadline; a process that exits first cancels it.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._timer: threading.Timer | None = None
+
+    def arm(self, deadline: float) -> None:
+        """Exit at ``deadline`` (monotonic); the first call wins."""
+        with self._lock:
+            if self._timer is not None:
+                return
+            self._timer = threading.Timer(
+                max(0.0, deadline - time.monotonic()), self._expire
+            )
+            self._timer.daemon = True
+            self._timer.start()
+        atexit.register(self.cancel)
+
+    def cancel(self) -> None:
+        with self._lock:
+            if self._timer is not None:
+                self._timer.cancel()
+
+    @staticmethod
+    def _expire() -> None:
+        for stream in (sys.stdout, sys.stderr):
+            with contextlib.suppress(Exception):
+                stream.flush()
+        with contextlib.suppress(OSError):
+            os.write(1, f"{PROG}: exiting at the shutdown deadline\n".encode())
+        os._exit(0)
+
+
+async def _stopped_at(stop: asyncio.Event, watchdog: Watchdog | None) -> float:
     await stop.wait()
-    return time.monotonic()
+    began = time.monotonic()
+    if watchdog is not None:
+        watchdog.arm(began + SHUTDOWN_SECONDS)
+    return began
 
 
 async def _serve_health(collector: Collector, settings: Settings) -> web.AppRunner:
@@ -162,11 +236,13 @@ async def run(
     telemetry: Telemetry | None = None,
     stop: asyncio.Event | None = None,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    watchdog: Watchdog | None = None,
 ) -> int:
     """Poll, export and serve health until SIGTERM, SIGINT or `stop`; then exit 0.
 
     `telemetry` defaults to the OTLP exporters (CFG-9); `sleep` is the collector's wait
-    between polls.
+    between polls; `watchdog`, armed when `stop` is set, ends the process at RUN-6's
+    deadline if what follows `run` outlasts it.
     """
     _warn_client_events(settings)
     if stop is None:
@@ -186,7 +262,7 @@ async def run(
     collector.subscribe(lambda snapshot: emit(logger, detector.observe(snapshot)))
 
     loop = asyncio.get_running_loop()
-    stopped = asyncio.ensure_future(_stopped_at(stop))
+    stopped = asyncio.ensure_future(_stopped_at(stop, watchdog))
     installed = _install(loop, stop)
     runner: web.AppRunner | None = None
     code = 0
@@ -206,6 +282,8 @@ async def run(
     finally:
         began = stopped.result() if stopped.done() else time.monotonic()
         stopped.cancel()
+        if watchdog is not None:
+            watchdog.arm(began + SHUTDOWN_SECONDS)
         await _shutdown(collector, runner, telemetry, began + SHUTDOWN_SECONDS)
         for sig in installed:
             loop.remove_signal_handler(sig)
@@ -375,4 +453,4 @@ def cli(argv: Sequence[str] | None = None) -> int:
     configure_logging(settings.log_level)
     if args.command == "check":
         return asyncio.run(check(settings, sys.stdout))
-    return asyncio.run(run(settings))
+    return asyncio.run(run(settings, watchdog=Watchdog()))

@@ -98,11 +98,12 @@ class Telemetry:
     def shutdown(self, timeout_s: float) -> None:
         """Flush and stop the logs, the metrics, then the profiler, in ``timeout_s``.
 
-        Events go first so a slow metric export never starves them. Each
-        step runs in a daemon thread joined with what is left of the budget: the batch
-        log processor's flush ignores its timeout, and an exporter retries an endpoint
-        that never answers for longer than shutdown may take (RUN-6). A step that
-        overruns is left behind; a failing one never skips the next.
+        Events go first so a slow metric export never starves them. Each step runs in a
+        daemon thread joined with what is left of the budget: the batch log processor's
+        flush ignores its timeout, and an exporter retries an endpoint that never
+        answers for longer than shutdown may take (RUN-6). A step that overruns is left
+        behind, one with no time left is skipped, and a failing one never skips the
+        next.
         """
         if self._closed:
             return
@@ -121,7 +122,11 @@ class Telemetry:
         if self.profiles:
             steps.append(("profiles shutdown", _stop_profiles))
         for name, step in steps:
-            _within(name, step, left())
+            seconds = left()
+            if seconds <= 0:
+                log.warning("Telemetry %s skipped: no time left", name)
+                continue
+            _within(name, step, seconds)
 
 
 def _ms(seconds: float) -> int:
@@ -169,8 +174,11 @@ def start_telemetry(
         )
     if log_processor is None:
         log_processor = BatchLogRecordProcessor(OTLPLogExporter())
-    meter_provider = MeterProvider(resource=resource, metric_readers=[metric_reader])
-    logger_provider = LoggerProvider(resource=resource)
+    # Telemetry.shutdown owns shutdown: no atexit handler runs a second, unbounded one
+    meter_provider = MeterProvider(
+        resource=resource, metric_readers=[metric_reader], shutdown_on_exit=False
+    )
+    logger_provider = LoggerProvider(resource=resource, shutdown_on_exit=False)
     logger_provider.add_log_record_processor(log_processor)
     return Telemetry(
         meter_provider=meter_provider,
