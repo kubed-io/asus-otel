@@ -25,7 +25,8 @@ Metric groups, each one but `router`, which is always on, switched with `ASUS_OT
   connections and sensor temperatures.
 - 📶 **`traffic`, `ports`.** Bytes in and out per interface, each port's link state and rate.
 - 👥 **`clients`, `client`, `vpn`.** Connected clients by connection type, VPN units up or down,
-  and, with `client` on, one series per device.
+  and, with `client` on, every device's address, vendor, band, signal and link rate, like the
+  router's network map.
 - ⚡ **`speedtest`.** The router's last stored result, never a new test.
 - 🧯 **No stale numbers.** A failed read reports no data, never the last good value repeated.
 - 🔒 **Read-only.** It never reboots, reconfigures or touches a setting.
@@ -132,7 +133,7 @@ translation setting, a suffix differs.
 | Traffic | `system_network_io_bytes_total` |
 | WAN | `asus_wan_connected`, `asus_wan_info` |
 | Ports | `asus_port_up`, `asus_port_link_rate_bit_per_second` |
-| Clients | `asus_clients_connected`, `asus_client_online`, `asus_client_rssi_dBm` |
+| Clients | `asus_clients_connected`, `asus_client_online`, `asus_client_rssi_dBm`, `asus_client_info`, `asus_client_link_rate_bit_per_second`, `asus_client_connected_since_seconds` |
 | VPN | `asus_vpn_up` |
 | Speed test | `asus_speedtest_download_bit_per_second`, `asus_speedtest_upload_bit_per_second`, `asus_speedtest_latency_seconds`, `asus_speedtest_timestamp_seconds` |
 | Its own reads | `asus_poll_duration_seconds` (a histogram: `_bucket`, `_sum`, `_count`), `asus_poll_errors_total` |

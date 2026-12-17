@@ -455,6 +455,73 @@ def client_rssi(snapshot: Snapshot) -> list[Point]:
     return points(pairs)
 
 
+# MET-15: client details
+
+
+def stated(value: Any) -> str | None:
+    """A text the router stated (`known`), and not the library's `unknown`."""
+    text = known(value)
+    return text if text != "unknown" else None
+
+
+def client_info(snapshot: Snapshot) -> list[Point]:
+    """Every client the router remembers, described: its address, vendor, how it got
+    the address, its internet access and, while connected, its band and guest
+    network."""
+    pairs = []
+    for client in clients(snapshot):
+        attributes = client_identity(client)
+        if attributes is None:
+            continue
+        connection = client.connection
+        found = {
+            "asus.client.vendor": stated(client.description.vendor),
+            "asus.client.ip": stated(getattr(connection, "ip_address", None)),
+            "asus.client.ip_method": stated(getattr(connection, "ip_method", None)),
+            "asus.client.internet": stated(getattr(connection, "internet_mode", None)),
+        }
+        if is_connected(client):
+            found["asus.connection.type"] = connection_type(client)
+            found["asus.guest"] = "true" if is_guest(client) else "false"
+        attributes.update({k: v for k, v in found.items() if v is not None})
+        pairs.append((1, attributes))
+    return pairs
+
+
+def connected_wireless(snapshot: Snapshot) -> list[tuple[AsusClient, Attributes]]:
+    """Connected clients with a wireless connection, and their identity."""
+    found = []
+    for client in clients(snapshot):
+        attributes = client_identity(client)
+        if (
+            attributes is not None
+            and is_connected(client)
+            and connection_type(client) != "wired"
+        ):
+            found.append((client, attributes))
+    return found
+
+
+def client_link_rate(snapshot: Snapshot) -> list[Point]:
+    """A connected wireless client's link rates in bit/s; the library counts Mbit/s."""
+    pairs = []
+    for client, attributes in connected_wireless(snapshot):
+        for direction, field in (("receive", "rx_speed"), ("transmit", "tx_speed")):
+            rate = scaled(getattr(client.connection, field, None), MBIT)
+            pairs.append((rate, {**attributes, "network.io.direction": direction}))
+    return points(pairs)
+
+
+def client_connected_since(snapshot: Snapshot) -> list[Point]:
+    """When a connected wireless client joined, in seconds since the epoch."""
+    pairs = []
+    for client, attributes in connected_wireless(snapshot):
+        since = getattr(client.connection, "since", None)
+        if isinstance(since, datetime):
+            pairs.append((since.timestamp(), attributes))
+    return points(pairs)
+
+
 # MET-13: vpn
 
 # A slot is configured when the router states its state: the library pads the five
@@ -695,6 +762,30 @@ INSTRUMENTS: tuple[Instrument, ...] = (
         "dBm",
         "A connected wireless client's signal strength",
         client_rssi,
+    ),
+    Instrument(
+        "client",
+        "asus.client.info",
+        "gauge",
+        "",
+        "The client's address, vendor, band and internet access",
+        client_info,
+    ),
+    Instrument(
+        "client",
+        "asus.client.link_rate",
+        "gauge",
+        "bit/s",
+        "A connected wireless client's link rate",
+        client_link_rate,
+    ),
+    Instrument(
+        "client",
+        "asus.client.connected_since",
+        "gauge",
+        "s",
+        "When a connected wireless client joined",
+        client_connected_since,
     ),
     Instrument("vpn", "asus.vpn.up", "gauge", "", "1 when the VPN unit is up", vpn_up),
     Instrument(

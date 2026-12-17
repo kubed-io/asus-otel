@@ -265,7 +265,14 @@ async def test_client_group_is_off_by_default_and_per_mac_when_on(
     _, reader = await observed(
         telemetry_harness, collector_over_fake, frozenset({"clients"})
     )
-    assert not {"asus.client.online", "asus.client.rssi"} & set(collect(reader))
+    per_device = {
+        "asus.client.online",
+        "asus.client.rssi",
+        "asus.client.info",
+        "asus.client.link_rate",
+        "asus.client.connected_since",
+    }
+    assert not per_device & set(collect(reader))
 
     provider, reader = telemetry_harness
     collector, _ = await collector_over_fake(frozenset({"client"}))
@@ -350,6 +357,107 @@ async def test_client_going_offline_keeps_its_series(
     (attributes,) = series["on"]
     assert series["on"][attributes] == 1
     assert series["off"] == {attributes: 0}
+
+
+# MET-15: client details
+
+
+async def test_client_info_describes_every_client_the_router_remembers(
+    telemetry_harness, collector_over_fake
+):
+    _, reader = await observed(
+        telemetry_harness, collector_over_fake, frozenset({"client"})
+    )
+
+    info = {a["asus.client.mac"]: (a, v) for a, v in points(reader, "asus.client.info")}
+    assert len(info) == 49
+    assert {v for _, v in info.values()} == {1}
+    assert info["02:00:00:00:00:02"][0] == {
+        "asus.client.mac": "02:00:00:00:00:02",
+        "asus.client.name": "device-3",
+        "asus.client.vendor": "LG Innotek",
+        "asus.client.ip": "192.0.2.3",
+        "asus.client.ip_method": "dhcp",
+        "asus.client.internet": "allow",
+        "asus.connection.type": "wifi_2ghz",
+        "asus.guest": "false",
+    }
+    # wired is never a guest; a vendor the router does not state is left out
+    assert info["02:00:00:00:00:0C"][0] == {
+        "asus.client.mac": "02:00:00:00:00:0C",
+        "asus.client.name": "device-13",
+        "asus.client.ip": "192.0.2.13",
+        "asus.client.ip_method": "static",
+        "asus.client.internet": "allow",
+        "asus.connection.type": "wired",
+        "asus.guest": "false",
+    }
+    # offline: the address the router keeps, no connection
+    assert info["02:00:00:00:00:13"][0] == {
+        "asus.client.mac": "02:00:00:00:00:13",
+        "asus.client.name": "device-17",
+        "asus.client.ip": "192.0.2.19",
+        "asus.client.ip_method": "static",
+        "asus.client.internet": "allow",
+    }
+    # offline with nothing stated: no address, and `unknown` is not a value
+    assert info["02:00:00:00:00:15"][0] == {
+        "asus.client.mac": "02:00:00:00:00:15",
+        "asus.client.name": "device-8",
+        "asus.client.vendor": "Android 17",
+    }
+
+
+async def test_link_rate_and_connected_since_for_connected_wireless_clients(
+    telemetry_harness, collector_over_fake
+):
+    _, reader = await observed(
+        telemetry_harness, collector_over_fake, frozenset({"client"})
+    )
+
+    rates = {
+        (a["asus.client.mac"], a["network.io.direction"]): v
+        for a, v in points(reader, "asus.client.link_rate")
+    }
+    assert rates[("02:00:00:00:00:04", "receive")] == 866_700_000
+    assert rates[("02:00:00:00:00:02", "transmit")] == 72_200_000
+    wireless = set(by(points(reader, "asus.client.rssi"), "asus.client.mac"))
+    assert {mac for mac, _ in rates} == wireless
+    assert len(rates) == 2 * len(wireless) == 14
+
+    since = by(points(reader, "asus.client.connected_since"), "asus.client.mac")
+    assert set(since) == wireless
+    assert (
+        since["02:00:00:00:00:02"]
+        == datetime(2026, 12, 16, 17, 15, 58, tzinfo=UTC).timestamp()
+    )
+
+
+async def test_a_client_that_leaves_keeps_its_details_but_not_its_connection(
+    telemetry_harness, collector_over_fake
+):
+    def leave(clients: dict[str, AsusClient]) -> None:
+        clients["02:00:00:00:00:02"].state = ConnectionState.DISCONNECTED
+
+    _, reader = await observed(
+        telemetry_harness,
+        collector_over_fake,
+        frozenset({"client"}),
+        readings=with_reading(AsusData.CLIENTS, leave),
+    )
+
+    gone = "02:00:00:00:00:02"
+    assert gone not in {
+        a["asus.client.mac"] for a, _ in points(reader, "asus.client.link_rate")
+    }
+    assert gone not in by(
+        points(reader, "asus.client.connected_since"), "asus.client.mac"
+    )
+    attributes = next(
+        a for a, _ in points(reader, "asus.client.info") if a["asus.client.mac"] == gone
+    )
+    assert attributes["asus.client.ip"] == "192.0.2.3"
+    assert not {"asus.connection.type", "asus.guest"} & set(attributes)
 
 
 # MET-13: vpn
