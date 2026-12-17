@@ -48,6 +48,7 @@ class Settings(BaseSettings):
     profiles: SecretStr | None = None
     profile_cpu: bool = True
     profile_memory: bool = True
+    profile_sample_rate: int = Field(default=20, ge=1, le=1000)
 
     @field_validator("categories", mode="before")
     @classmethod

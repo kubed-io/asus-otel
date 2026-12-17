@@ -64,6 +64,9 @@ def _profile_tags(settings: Settings) -> dict[str, str]:
     return tags
 
 
+PROFILE_UPLOAD_INTERVAL = 60  # seconds between profile uploads (CFG-11)
+
+
 def start_profiles(settings: Settings) -> bool:
     """Start Pyroscope when ``ASUS_OTEL_PROFILES`` is set; True when the agent runs.
 
@@ -81,6 +84,9 @@ def start_profiles(settings: Settings) -> bool:
             cpu_enabled=settings.profile_cpu,
             mem_enabled=settings.profile_memory,
             tags=_profile_tags(settings),
+            # CFG-11: the agent's own sampling is most of its cost on a small node
+            sample_rate=settings.profile_sample_rate,
+            upload_interval=PROFILE_UPLOAD_INTERVAL,
         )
     except Exception as error:  # noqa: BLE001  # CFG-12: any failure runs without profiles
         log.warning(

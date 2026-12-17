@@ -73,7 +73,9 @@ default `INFO`.
 **CFG-11.** `ASUS_OTEL_PROFILES` is the Pyroscope server's address; setting it turns
 profiles on, and there is no separate switch. It is a `SecretStr`, since an address can carry
 credentials. `ASUS_OTEL_PROFILE_CPU` and `ASUS_OTEL_PROFILE_MEMORY` choose the profiles sent, both
-default `true`. The application name is `OTEL_SERVICE_NAME` when set, else `asus-otel`, and every
+default `true`. `ASUS_OTEL_PROFILE_SAMPLE_RATE` is how many times a second the CPU profiler samples,
+default `20`, and profiles are uploaded once a minute: at the agent's own default of 100 a second,
+on a small node, the profiler cost more CPU than the polling it profiles. The application name is `OTEL_SERVICE_NAME` when set, else `asus-otel`, and every
 profile is labelled with the router's name (`ASUS_OTEL_NAME`) and, where the pod sets them,
 `POD_NAMESPACE` and `POD_NAME`, as kubed-mcp labels its servers' profiles.
 

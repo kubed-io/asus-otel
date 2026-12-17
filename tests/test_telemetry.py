@@ -264,6 +264,9 @@ def test_profiles_configured_with_labels(monkeypatch: pytest.MonkeyPatch) -> Non
     assert call["server_address"] == ADDRESS
     assert call["cpu_enabled"] is True
     assert call["mem_enabled"] is False
+    # light enough for a small node: 20 samples a second, sent once a minute
+    assert call["sample_rate"] == 20
+    assert call["upload_interval"] == 60
     assert call["tags"] == {
         "router": "edge",
         "namespace": "router",
@@ -278,6 +281,15 @@ def test_profiles_tags_omit_unset_pod_labels(monkeypatch: pytest.MonkeyPatch) ->
     assert start_profiles(settings(ASUS_OTEL_PROFILES=ADDRESS))
     assert stub.calls[0]["tags"] == {"router": "edge"}
     assert stub.calls[0]["application_name"] == "gateway-metrics"
+
+
+def test_profiles_sample_rate_is_a_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    stub = StubPyroscope(result=None)
+    monkeypatch.setitem(sys.modules, "pyroscope", stub)
+    assert start_profiles(
+        settings(ASUS_OTEL_PROFILES=ADDRESS, ASUS_OTEL_PROFILE_SAMPLE_RATE="100")
+    )
+    assert stub.calls[0]["sample_rate"] == 100
 
 
 def _warnings(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:

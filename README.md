@@ -164,6 +164,7 @@ Every setting is an `ASUS_OTEL_*` environment variable, and OpenTelemetry reads 
 | `ASUS_OTEL_CATEGORIES` | all but `client` | The metric groups to collect |
 | `ASUS_OTEL_CLIENT_HOLD` | `120` | Seconds a client the router stops listing stays connected |
 | `ASUS_OTEL_PROFILES` | | A Pyroscope server, to send CPU and memory profiles |
+| `ASUS_OTEL_PROFILE_SAMPLE_RATE` | `20` | CPU profile samples a second |
 
 Every setting is in [the spec](docs/superpowers/specs/config.md).
 
