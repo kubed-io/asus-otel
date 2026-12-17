@@ -47,12 +47,17 @@ them. A value the snapshot lacks is not observed (COL-6).
 
 | Name | Kind | Unit | Attributes | From |
 |---|---|---|---|---|
-| `system.cpu.utilization` | gauge | 1 | `cpu.logical_number` | cpu |
-| `system.memory.usage` | gauge | By | `system.memory.state` (`used`, `free`, `cached`, `buffers`) | ram |
-| `system.memory.limit` | gauge | By | | ram |
+| `system.cpu.utilization` | gauge | 1 | `cpu.logical_number` (from 0) | cpu |
+| `system.memory.usage` | updowncounter | By | `system.memory.state` (`used`, `free`) | ram |
+| `system.memory.limit` | updowncounter | By | | ram |
 | `asus.system.load_average` | gauge | 1 | `asus.period` (`1m`, `5m`, `15m`) | sysinfo |
 | `asus.system.connections` | gauge | {connection} | `asus.state` (`active`, `total`) | sysinfo |
 | `asus.storage.usage` | gauge | By | `asus.storage` (`jffs`, `nvram`), `asus.state` (`used`, `free`) | sysinfo |
+
+The two memory instruments take the convention's kind. `ram` reports used and free, used being
+total less free; it has no cached or buffers figure, and the convention retires those states.
+`cpu` has a core's utilization from the library's second reading on. `sysinfo` states JFFS free,
+JFFS used only before firmware 388.7, and NVRAM used but never NVRAM free.
 
 **MET-7.** *(proposed)* The `temperature` group: `hw.temperature`, a gauge in `Cel`, with `hw.id`
 naming the sensor: `cpu`, `radio_2ghz`, `radio_5ghz`, `radio_5ghz2`, `radio_6ghz`, whichever the
@@ -60,7 +65,7 @@ model reports.
 
 **MET-8.** *(proposed)* The `traffic` group: `system.network.io`, an observable counter in `By`,
 with `network.interface.name` (the router's own interface names, such as `wan`, `wired`,
-`wireless_2ghz`) and `network.io.direction` (`receive`, `transmit`).
+`2ghz`) and `network.io.direction` (`receive`, `transmit`).
 
 **MET-9.** *(proposed)* The `wan` group, per WAN unit (`asus.wan.unit`, `0` for the primary):
 
@@ -106,6 +111,7 @@ reads nothing and records no sample.
 
 **MET-21.** *(proposed)* `asus.poll.errors`, a counter in `{error}`, counts failed reads, with
 `asus.category` and `error.type`, and counts a failed login once, with `asus.category` `login`.
+An unsupported read, such as a speed test that has never run, is not a failure.
 `error.type` is the class name of the innermost AsusRouter error the failure carries (a certificate
 failure at login is `AsusRouterSSLCertificateError`), `TimeoutError` when `ASUS_OTEL_TIMEOUT`
 ran out, and `StaleReadingError` for a read the router did not answer (COL-13).

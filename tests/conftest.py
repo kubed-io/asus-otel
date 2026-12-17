@@ -1,0 +1,114 @@
+"""Shared seams (REPO-14): the SDK's in-memory reader, and a real Collector over the fake router."""
+
+from __future__ import annotations
+
+from collections.abc import (
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Iterable,
+    Iterator,
+    Mapping,
+)
+from typing import Any
+
+import pytest
+from asusrouter import AsusData
+from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.metrics.export import InMemoryMetricReader, Metric
+
+from kubed.asus_otel.collector import Collector, ReadObserver
+from kubed.asus_otel.config import load_settings
+from tests.fake_router import FakeAsusRouter, Step, fixtures
+
+ROUTER_ENV = {
+    "ASUS_OTEL_HOST": "router.example.com",
+    "ASUS_OTEL_USERNAME": "admin",
+    "ASUS_OTEL_PASSWORD": "not-a-real-password",
+}
+
+Harness = tuple[MeterProvider, InMemoryMetricReader]
+MakeCollector = Callable[..., Awaitable[tuple[Collector, FakeAsusRouter]]]
+
+
+@pytest.fixture
+def telemetry_harness() -> Iterator[Harness]:
+    """A MeterProvider whose only reader is the SDK's in-memory one (cumulative)."""
+    reader = InMemoryMetricReader()
+    provider = MeterProvider(metric_readers=[reader])
+    yield provider, reader
+    provider.shutdown()
+
+
+def collect(reader: InMemoryMetricReader) -> dict[str, Metric]:
+    """One collection: every metric that has a data point, by name."""
+    data = reader.get_metrics_data()
+    if data is None:
+        return {}
+    return {
+        metric.name: metric
+        for resource in data.resource_metrics
+        for scope in resource.scope_metrics
+        for metric in scope.metrics
+        if metric.data.data_points
+    }
+
+
+def points(
+    reader: InMemoryMetricReader | Mapping[str, Metric], name: str
+) -> list[tuple[dict[str, Any], Any]]:
+    """`name`'s data points as (attributes, value); a histogram's value is its point.
+
+    Pass a reader to collect now, or what `collect` returned to read that collection.
+    """
+    metrics = collect(reader) if isinstance(reader, InMemoryMetricReader) else reader
+    metric = metrics.get(name)
+    if metric is None:
+        return []
+    return [
+        (dict(point.attributes or {}), getattr(point, "value", point))
+        for point in metric.data.data_points
+    ]
+
+
+@pytest.fixture
+async def collector_over_fake() -> AsyncIterator[MakeCollector]:
+    """Start a real Collector over the fake router; closed at teardown.
+
+    `groups` become ASUS_OTEL_CATEGORIES; `readings` replace the recorded fixtures by
+    category; the fake's requests reach the collector's tracker as the library's would.
+    """
+    collectors: list[Collector] = []
+
+    async def make(
+        groups: Iterable[str] = (),
+        *,
+        readings: Mapping[AsusData, Any] | None = None,
+        observer: ReadObserver | None = None,
+        script: Iterable[Step] = (),
+    ) -> tuple[Collector, FakeAsusRouter]:
+        settings = load_settings(
+            {**ROUTER_ENV, "ASUS_OTEL_CATEGORIES": ",".join(groups)}
+        )
+        made: list[FakeAsusRouter] = []
+
+        def factory(**kwargs: Any) -> FakeAsusRouter:
+            fake = FakeAsusRouter(
+                {**fixtures(), **(readings or {})}, script=script, **kwargs
+            )
+            fake.on_request = lambda status: (
+                collector.tracker.request_failed()
+                if status is None
+                else collector.tracker.request_ended(status)
+            )
+            made.append(fake)
+            return fake
+
+        collector = Collector(settings, router_factory=factory, observer=observer)
+        collectors.append(collector)
+        await collector.start()
+        return collector, made[0]
+
+    yield make
+    for collector in collectors:
+        await collector.close()
