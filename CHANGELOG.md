@@ -24,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The image reports its own release version.
+- Series keep one `instance`, the router's name, across restarts.
+
 ## [0.1.0] - 2026-12-17
 
 ### Added
