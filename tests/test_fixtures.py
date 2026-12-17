@@ -77,6 +77,8 @@ def _library_enums() -> frozenset[str]:
 
 def _key_words(key: str) -> set[str]:
     spaced = "".join(f"_{c}" if c.isupper() else c for c in key)
+    # a trailing number is its own word: `key1` is key, 1
+    spaced = re.sub(r"(?<=[a-z])(?=\d)", "_", spaced)
     return {w for w in re.split(r"[\W_]+", spaced.lower()) if w}
 
 
@@ -289,6 +291,15 @@ PROBES = {
     "ookla result id": (
         {"result": {"id": "123e4567-e89b-12d3-a456-426614174000", "persisted": True}},
         ["123e4567"],
+    ),
+    "numbered keys": (
+        {
+            "key1": "wep-one",
+            "key4": "wep-four",
+            "wpa_psk": "psk-one",
+            "radius_key": "rk",
+        },
+        ["wep-one", "wep-four", "psk-one"],
     ),
     "url": ({"note": "see https://nas.lan:8443/x"}, ["nas.lan"]),
     "url userinfo, one label": (

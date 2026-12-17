@@ -10,6 +10,8 @@ resource it is reported under. This area covers `kubed.asus_otel.metrics`.
 - An alert fires when the public IP leaves the range the primary ISP assigns, which is a WAN
   failover.
 - An alert fires when a port's link rate drops from 1 Gbit/s to 100 Mbit/s.
+- A dashboard shows which radios and guest networks are on, and an alert fires when a guest network
+  is turned on.
 - A dashboard lists every device the router knows, like its network map: name, address, vendor,
   band, signal, link rate and how long it has been connected.
 
@@ -17,7 +19,7 @@ resource it is reported under. This area covers `kubed.asus_otel.metrics`.
 
 **MET-1.** Instruments come in groups, and a group is collected only when it is
 enabled (CFG-7). The groups are `router`, `system`, `temperature`, `traffic`, `wan`, `ports`,
-`clients`, `client`, `vpn` and `speedtest`. The `router` group is always on.
+`clients`, `client`, `vpn`, `speedtest` and `wlan`. The `router` group is always on.
 
 **MET-2.** Everything is reported under one resource: `service.name`,
 `service.version`, and `service.instance.id` and `host.name`, both set to `ASUS_OTEL_NAME` (CFG-3),
@@ -90,10 +92,20 @@ counts traffic more than once: pick one interface.
 | Name | Kind | Unit | Attributes |
 |---|---|---|---|
 | `asus.wan.connected` | gauge | none | `asus.wan.unit` |
-| `asus.wan.info` | info gauge | none | `asus.wan.unit`, and the four below |
+| `asus.wan.active` | gauge | none | `asus.wan.unit` |
+| `asus.wan.info` | info gauge | none | `asus.wan.unit`, and the six below |
+| `asus.dualwan.info` | info gauge | none | `asus.dualwan.enabled`, `asus.dualwan.mode`, `asus.dualwan.priority` |
 
-`asus.wan.info` also carries `asus.wan.ip`, `asus.wan.real_ip`, `asus.wan.gateway` and
-`asus.wan.protocol`.
+`asus.wan.info` also carries `asus.wan.ip`, `asus.wan.real_ip`, `asus.wan.gateway`,
+`asus.wan.protocol`, `asus.wan.dns` (the unit's DNS servers in the router's order, comma
+separated) and `asus.wan.primary` (`true`, `false`).
+
+`asus.wan.active` is 1 for the unit the reading's `internet` section names, the one the router sends
+internet traffic through, and 0 for the others. `asus.dualwan.info` is one series for the router:
+`asus.dualwan.enabled` is the dual-WAN switch (`true`, `false`), `asus.dualwan.mode` is
+`failover`, `fallback` or `load_balance`, and `asus.dualwan.priority` names the WAN types in the
+router's order, comma separated, such as `wan,usb`; an empty slot is left out. An uplink failover
+upstream of the router, in a modem, changes neither: it shows as a new `asus.wan.real_ip`.
 
 `asus.wan.ip` is the address the router's WAN holds; behind an upstream failover modem that passes
 the active uplink's address through, it changes on a failover. `asus.wan.real_ip` is the router's
@@ -176,6 +188,32 @@ The values come from the last finished step of Ookla's stored result: `bandwidth
 second, so the download and upload are multiplied by 8, and the latency is the result's idle ping,
 which the router gives in milliseconds. Until a test has run the router returns nothing, and none of
 the four is observed.
+
+**MET-16.** The `wlan` group reports the router's radios and guest networks, per band
+(`asus.wlan.band`: `2ghz`, `5ghz`, `5ghz2`, `6ghz`, whichever the model has):
+
+| Name | Kind | Unit | Attributes |
+|---|---|---|---|
+| `asus.wlan.up` | gauge | none | `asus.wlan.band` |
+| `asus.wlan.info` | info gauge | none | `asus.wlan.band`, and the five below |
+| `asus.guest_wlan.up` | gauge | none | `asus.wlan.band`, `asus.guest_wlan.index` |
+| `asus.guest_wlan.info` | info gauge | none | `asus.wlan.band`, `asus.guest_wlan.index`, `asus.wlan.ssid`, `asus.wlan.auth_mode`, `asus.guest_wlan.lan_access` |
+
+`asus.wlan.up` is 1 when the radio is on. `asus.wlan.info` carries `asus.wlan.ssid`,
+`asus.wlan.auth_mode` (the router's own name, such as `psk2`, `sae`, `psk2sae`, `open`),
+`asus.wlan.channel` (the configured channel, `auto` when the router picks), `asus.wlan.bandwidth`
+(the configured width in MHz, `20`, `40`, `80` or `160`, `auto` when the router picks; the router's
+codes are 0 auto, 1 20, 2 40, 3 80 and 5 160, and another code is left out) and
+`asus.wlan.hidden` (`true` when the SSID is not broadcast). These are settings, not the channel a
+radio is using now, which the router does not report through this API.
+
+`asus.guest_wlan.up` is 1 when the guest network is on, for every slot the router has (three per
+band, `asus.guest_wlan.index` `1` to `3`). `asus.guest_wlan.info` is observed only for a guest
+network that is on, and `asus.guest_wlan.lan_access` is `true` when its devices may reach the home
+network.
+
+The readings also hold the networks' passphrases, WEP keys and RADIUS secret. No instrument reads
+them: each reads only the fields named here.
 
 ## The collector's own instruments
 

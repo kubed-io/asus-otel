@@ -10,6 +10,7 @@ the moment something changed instead of inferring it from a gauge. This area cov
   `192.0.2.10` to `198.51.100.7`, at the poll that saw it.
 - The router reboots. One record says so, with the new boot time.
 - A port drops from 1 Gbit/s to 100 Mbit/s. One record names the port and both rates.
+- Someone turns on a guest network. One record names the band and slot.
 
 ## Shape
 
@@ -62,6 +63,10 @@ or VPN slot that appears in or disappears from the reading raises no event.
 `ASUS_OTEL_CLIENT_EVENTS` is on (CFG-8), with `asus.client.mac`, `asus.client.name`,
 `asus.client.ip` and `asus.connection.type`: where the client is, or where it was when it left.
 A client counts as connected by MET-11's rule, so it joins over a named connection type.
+
+**EVT-10.** `asus.wlan.changed`: a radio or a guest network was turned on or off
+(MET-16), with `asus.wlan.band`, and `asus.guest_wlan.index` for a guest network. Turning one off
+is `WARN` (EVT-4).
 
 **EVT-9.** No event is raised for a counter's growth, a gauge's ordinary movement (CPU,
 memory, temperature, RSSI) or a speed test result. Those are metrics only.

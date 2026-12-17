@@ -22,6 +22,7 @@ GROUPS: Mapping[str, tuple[AsusData, ...]] = {
         AsusData.WIREGUARD_SERVER,
         AsusData.VPNC,
     ),
+    "wlan": (AsusData.WLAN, AsusData.GWLAN),
     # empty until a speed test has run: only "not implemented" retires it (COL-8)
     "speedtest": (AsusData.SPEEDTEST_RESULT,),
 }

@@ -20,7 +20,8 @@ SNMP, nothing installed or changed on the router. 📡
 Metric groups, each one but `router`, which is always on, switched with `ASUS_OTEL_CATEGORIES`:
 
 - 🌐 **`wan`.** Connected or not, the address the WAN holds, the public address the internet sees,
-  the gateway and protocol, per WAN unit. A failover to a backup uplink is a changed address.
+  the gateway, protocol and DNS servers, per WAN unit, which unit carries the traffic, and the
+  dual-WAN mode. A failover to a backup uplink is a changed address.
 - 🖥️ **`router`, `system`, `temperature`.** Up, model and firmware, uptime, CPU, memory, load,
   connections and sensor temperatures.
 - 📶 **`traffic`, `ports`.** Bytes in and out per interface, each port's link state and rate.
@@ -28,6 +29,8 @@ Metric groups, each one but `router`, which is always on, switched with `ASUS_OT
   and, with `client` on, every device's address, vendor, band, signal and link rate, like the
   router's network map.
 - ⚡ **`speedtest`.** The router's last stored result, never a new test.
+- 📡 **`wlan`.** Each radio and guest network on or off, with its SSID, security, channel and
+  width. Never a passphrase.
 - 🧯 **No stale numbers.** A failed read reports no data, never the last good value repeated.
 - 🔒 **Read-only.** It never reboots, reconfigures or touches a setting.
 
@@ -41,6 +44,7 @@ Every change worth knowing about is one OpenTelemetry log record, at the poll th
 | `asus.router.unreachable` | `router.example.com is unreachable.` |
 | `asus.vpn.changed` | `router.example.com VPN wireguard_server 1 went down.` |
 | `asus.firmware.changed` | `router.example.com firmware changed from 3.0.0.4.388_1 to 3.0.0.4.388_2.` |
+| `asus.wlan.changed` | `router.example.com 5ghz guest network 1 turned on.` |
 | `asus.client.connected` | `device-1 connected to router.example.com over wifi_5ghz.` (with `ASUS_OTEL_CLIENT_EVENTS`) |
 
 ---
@@ -131,10 +135,11 @@ translation setting, a suffix differs.
 | Connections, storage | `asus_system_connections`, `asus_storage_usage_bytes` |
 | Temperature | `hw_temperature_celsius` |
 | Traffic | `system_network_io_bytes_total` |
-| WAN | `asus_wan_connected`, `asus_wan_info` |
+| WAN | `asus_wan_connected`, `asus_wan_active`, `asus_wan_info`, `asus_dualwan_info` |
 | Ports | `asus_port_up`, `asus_port_link_rate_bit_per_second` |
 | Clients | `asus_clients_connected`, `asus_client_online`, `asus_client_rssi_dBm`, `asus_client_info`, `asus_client_link_rate_bit_per_second`, `asus_client_connected_since_seconds` |
 | VPN | `asus_vpn_up` |
+| Wi-Fi | `asus_wlan_up`, `asus_wlan_info`, `asus_guest_wlan_up`, `asus_guest_wlan_info` |
 | Speed test | `asus_speedtest_download_bit_per_second`, `asus_speedtest_upload_bit_per_second`, `asus_speedtest_latency_seconds`, `asus_speedtest_timestamp_seconds` |
 | Its own reads | `asus_poll_duration_seconds` (a histogram: `_bucket`, `_sum`, `_count`), `asus_poll_errors_total` |
 
@@ -157,6 +162,7 @@ Every setting is an `ASUS_OTEL_*` environment variable, and OpenTelemetry reads 
 | `ASUS_OTEL_CA_FILE` | | The router's own CA certificate, to verify its HTTPS |
 | `ASUS_OTEL_INTERVAL` | `30` | Seconds between polls |
 | `ASUS_OTEL_CATEGORIES` | all but `client` | The metric groups to collect |
+| `ASUS_OTEL_CLIENT_HOLD` | `120` | Seconds a client the router stops listing stays connected |
 | `ASUS_OTEL_PROFILES` | | A Pyroscope server, to send CPU and memory profiles |
 
 Every setting is in [the spec](docs/superpowers/specs/config.md).

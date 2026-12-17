@@ -270,9 +270,10 @@ _DEVICE = re.compile(r"device-\d+")
 
 
 def _words(key: str) -> set[str]:
-    return set(
-        re.split(r"[^a-z0-9]+", re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", key).lower())
-    )
+    """`privateKey` and `private_key` are private, key; `key1` is key, 1 (WEP keys)."""
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", key)
+    spaced = re.sub(r"(?<=[A-Za-z])(?=\d)", "_", spaced)
+    return set(re.split(r"[^a-z0-9]+", spaced.lower()))
 
 
 def _neutral(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:

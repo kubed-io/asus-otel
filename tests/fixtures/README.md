@@ -5,7 +5,7 @@ category, plus `identity.json`, in the stored form `scripts/fixtures.py` documen
 
 | Files | Source |
 | --- | --- |
-| `identity.json`, `firmware.json`, `boottime.json`, `cpu.json`, `ram.json`, `temperature.json`, `network.json`, `wan.json`, `ports.json`, `clients.json`, `openvpn_client.json`, `openvpn_server.json`, `wireguard_client.json`, `wireguard_server.json`, `vpnc.json` | Recorded from a router on stock firmware, branch 388 (`3.0.0.4.388`), with `python scripts/fixtures.py record <dir>`. Each reading was scrubbed in memory before it was written, then every file was read by hand before it was committed. |
+| `identity.json`, `firmware.json`, `boottime.json`, `cpu.json`, `ram.json`, `temperature.json`, `network.json`, `wan.json`, `ports.json`, `clients.json`, `openvpn_client.json`, `openvpn_server.json`, `wireguard_client.json`, `wireguard_server.json`, `vpnc.json`, `wlan.json`, `gwlan.json` | Recorded from a router on stock firmware, branch 388 (`3.0.0.4.388`), with `python scripts/fixtures.py record <dir>`. Each reading was scrubbed in memory before it was written, then every file was read by hand before it was committed. |
 | `sysinfo.json`, `speedtest_result.json` | Synthetic, written by hand after AsusRouter's own parsers. Stock 388 firmware answers both categories with nothing. |
 
 In `firmware.json`, `webs.required` is the minimum firmware the router requires, a 384 build. The

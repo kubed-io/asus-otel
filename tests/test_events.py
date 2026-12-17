@@ -41,6 +41,7 @@ ALL_GROUPS = (
     "speedtest",
 )
 INTERVAL = 30  # the default ASUS_OTEL_INTERVAL
+CLIENT_HOLD = 120  # the default ASUS_OTEL_CLIENT_HOLD (COL-15)
 NEW_IP = "198.51.100.7"
 
 
@@ -456,9 +457,15 @@ async def test_client_events_only_when_enabled(collector_over_fake):
     for run in (off, on):
         await run.poll()
         run.edit(AsusData.CLIENTS, client_changes)
+        # the router's uptime keeps pace with the clock: no reboot
+        run.edit(
+            AsusData.BOOTTIME,
+            lambda boot: boot.update(uptime=boot["uptime"] + CLIENT_HOLD + 1),
+        )
 
-    assert await off.poll() == []
-    events = await on.poll()
+    # a client that leaves is held as connected for CLIENT_HOLD seconds (COL-15)
+    assert await off.poll(CLIENT_HOLD + 1) == []
+    events = await on.poll(CLIENT_HOLD + 1)
 
     assert names(events) == ["asus.client.connected", "asus.client.disconnected"]
     joined = only(events, "asus.client.connected")
@@ -490,6 +497,46 @@ async def test_a_client_connected_over_nothing_raises_no_event(collector_over_fa
         clients["02:00:00:00:00:10"].state = ConnectionState.CONNECTED
 
     run.edit(AsusData.CLIENTS, connected_over_nothing)
+    assert await run.poll() == []
+
+
+# EVT-10
+
+
+async def test_radio_and_guest_network_turned_on_or_off(collector_over_fake):
+    run = await watched(collector_over_fake, ("wlan",))
+    await run.poll()
+
+    run.edit(AsusData.WLAN, lambda wlan: wlan["5ghz"].update(radio=False))
+    run.edit(AsusData.GWLAN, lambda gwlan: gwlan["2ghz_3"].update(bss_enabled=True))
+    events = await run.poll()
+
+    assert names(events) == ["asus.wlan.changed", "asus.wlan.changed"]
+    radio, guest = sorted(events, key=lambda e: "asus.guest_wlan.index" in e.attributes)
+    # turning one off is WARN (EVT-4)
+    assert radio.severity is SeverityNumber.WARN
+    assert radio.body == "edge 5ghz radio turned off."
+    assert radio.attributes == {
+        "asus.wlan.band": "5ghz",
+        "previous.up": True,
+        "current.up": False,
+    }
+    assert guest.severity is SeverityNumber.INFO
+    assert guest.body == "edge 2ghz guest network 3 turned on."
+    assert guest.attributes == {
+        "asus.wlan.band": "2ghz",
+        "asus.guest_wlan.index": "3",
+        "previous.up": False,
+        "current.up": True,
+    }
+
+    run.edit(AsusData.GWLAN, lambda gwlan: gwlan["2ghz_3"].update(bss_enabled=False))
+    guest = only(await run.poll(), "asus.wlan.changed")
+    assert guest.severity is SeverityNumber.WARN
+    assert guest.attributes["current.up"] is False
+
+    # a setting is no on or off
+    run.edit(AsusData.WLAN, lambda wlan: wlan["2ghz"].update(ssid="device-99", bw="3"))
     assert await run.poll() == []
 
 
