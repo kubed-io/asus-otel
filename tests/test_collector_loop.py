@@ -436,6 +436,40 @@ async def test_a_lingering_library_task_failure_is_logged_by_type_only(
         loop.set_exception_handler(previous)
 
 
+async def test_a_library_task_cancelled_at_exit_is_logged_by_type_only(
+    rig: Make, caplog: pytest.LogCaptureFixture
+):
+    """asyncio.run() cancels what is left at exit and reports a task, not a future.
+
+    The library's shielded connect is still pending when the process stops; cancelled,
+    it ends with its own error, which asyncio.run() hands to the loop's handler.
+    """
+    library = AsusRouter(hostname="router.example.com", username="admin", password="x")
+    caplog.set_level(logging.DEBUG)
+    loop = asyncio.get_running_loop()
+    previous = loop.get_exception_handler()
+    try:
+        r = rig()
+        await r.run(until=lambda r: len(r.snapshots) == 1)
+        error = AsusRouterConnectionError("Cannot connect to router.example.com:8443")
+        task = asyncio.ensure_future(library._async_handle_exception(error))
+        await asyncio.wait({task})
+        # what asyncio.runners._cancel_all_tasks passes for a task that ended in error
+        loop.call_exception_handler(
+            {
+                "message": "unhandled exception during asyncio.run() shutdown",
+                "exception": task.exception(),
+                "task": task,
+            }
+        )
+        assert not [rec for rec in caplog.records if rec.name == "asyncio"]
+        assert not [
+            rec for rec in caplog.records if "router.example.com" in rec.getMessage()
+        ]
+    finally:
+        loop.set_exception_handler(previous)
+
+
 async def test_snapshot_readings_stay_as_they_were_taken(rig: Make):
     """Ruling 23: the library edits its previous reading in place; a snapshot must not move."""
     r = rig()

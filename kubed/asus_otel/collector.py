@@ -298,6 +298,16 @@ class Collector:
         """Polls in a row that read nothing, the latest included."""
         return self._consecutive_failures
 
+    @property
+    def logged_in(self) -> bool:
+        """Whether the session holds a login now."""
+        return self._logged_in
+
+    @property
+    def login_error(self) -> str | None:
+        """The last login attempt's error type; None after a good one (COL-11)."""
+        return None if self._login_error is None else error_type(self._login_error)
+
     def subscribe(self, callback: Callable[[Snapshot], None]) -> None:
         """Call `callback` with every snapshot, in the poll that took it."""
         self._subscribers.append(callback)
@@ -579,7 +589,9 @@ class Collector:
         self, loop: asyncio.AbstractEventLoop, context: dict[str, Any]
     ) -> None:
         exc = context.get("exception")
-        if exc is not None and _from_library(context.get("future")):
+        # a dropped future's failure names it "future"; asyncio.run()'s exit, "task"
+        future = context.get("future") or context.get("task")
+        if exc is not None and _from_library(future):
             log.debug("a library task nobody waited for failed: %s", type(exc).__name__)
         elif self._loop_handler is not None:
             self._loop_handler(loop, context)

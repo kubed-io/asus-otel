@@ -14,6 +14,10 @@ from typing import Any
 
 import pytest
 from asusrouter import AsusData
+from opentelemetry.sdk.logs.export import (
+    InMemoryLogRecordExporter,
+    SimpleLogRecordProcessor,
+)
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader, Metric
 
@@ -117,3 +121,29 @@ async def collector_over_fake() -> AsyncIterator[MakeCollector]:
     yield make
     for collector in collectors:
         await collector.close()
+
+
+class Recording(InMemoryMetricReader):
+    """An in-memory reader that notes when it is shut down."""
+
+    def __init__(self, order: list[str]) -> None:
+        super().__init__()
+        self._order = order
+
+    def shutdown(self, timeout_millis: float = 30_000, **kwargs: Any) -> None:
+        self._order.append("meter shutdown")
+        super().shutdown(timeout_millis=timeout_millis, **kwargs)
+
+
+class RecordingProcessor(SimpleLogRecordProcessor):
+    def __init__(self, order: list[str], exporter: InMemoryLogRecordExporter) -> None:
+        super().__init__(exporter)
+        self._order = order
+
+    def force_flush(self, timeout_millis: int = 30_000) -> bool:
+        self._order.append("log flush")
+        return super().force_flush(timeout_millis)
+
+    def shutdown(self, *args: Any, **kwargs: Any) -> None:
+        self._order.append("log shutdown")
+        super().shutdown(*args, **kwargs)

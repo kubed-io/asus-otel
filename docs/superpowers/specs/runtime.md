@@ -27,20 +27,26 @@ redaction as the logs (COL-11): no password and no session token.
 **RUN-4.** *(proposed)* `run` serves HTTP on `ASUS_OTEL_HEALTH_PORT` (CFG-10). `GET /health`
 answers 200 while the poll loop is alive: it has started a poll within the last three intervals.
 `GET /ready` answers 200 once a poll has logged in, and 503 while three consecutive polls have
-failed. Both answer with a short JSON body naming the time of the last successful poll, and never
-anything from the router's data.
+failed. Before the first poll has started, `/health` counts the three intervals from the process's
+start. `/health` never asks whether polls succeed: during a login backoff (COL-10) polls keep
+starting without logging in, and a restart would only begin the backoff again. Both answer with a
+short JSON body naming the time of the last successful poll, and never anything from the router's
+data.
 
 ## Logging
 
 **RUN-5.** *(proposed)* The process logs one line per record to stdout, at `ASUS_OTEL_LOG_LEVEL`
 (CFG-10). The asusrouter, aiohttp and urllib3 loggers are held at `WARNING` so their request lines,
-which can carry a session token, never appear.
+which can carry a session token, never appear. A record with an exception names its type, never
+its traceback.
 
 ## Shutdown
 
-**RUN-6.** *(proposed)* On SIGTERM or SIGINT the process finishes or abandons the poll in progress,
-disconnects from the router (COL-12), flushes the metric reader and the logger provider once, and
-exits 0, within ten seconds.
+**RUN-6.** *(proposed)* On SIGTERM or SIGINT the process abandons the poll in progress rather than
+wait for it, disconnects from the router (COL-12), flushes the metric reader and the logger provider
+once, and exits 0, within ten seconds of the signal. The logout gets at most two seconds of the ten; the logger provider is flushed before the metric reader,
+and each takes what is left. A step that overruns is left behind, so a collector that never answers
+costs the flush, never the exit.
 
 ## The image
 

@@ -91,6 +91,15 @@ def test_export_interval_defaults_to_interval():
     assert load_settings(env(EXPORT_INTERVAL="12")).export_interval == 12
 
 
+def test_log_level_is_a_logging_level_name():
+    """CFG-10: a level name in any case; anything else stops the start, unquoted."""
+    assert load_settings(env(LOG_LEVEL="debug")).log_level == "DEBUG"
+    assert load_settings(BASE).log_level == "INFO"
+    with pytest.raises(ConfigError, match="ASUS_OTEL_LOG_LEVEL") as err:
+        load_settings(env(LOG_LEVEL="chatty"))
+    assert "chatty" not in str(err.value)
+
+
 def test_missing_required_names_the_variable():
     with pytest.raises(ConfigError, match="ASUS_OTEL_HOST"):
         load_settings({k: v for k, v in BASE.items() if k != "ASUS_OTEL_HOST"})

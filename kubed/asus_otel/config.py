@@ -1,5 +1,6 @@
 """Settings (CFG): everything the process reads from the environment."""
 
+import logging
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Annotated, Any
@@ -57,6 +58,16 @@ class Settings(BaseSettings):
         if unknown:
             raise ValueError(f"unknown group {', '.join(unknown)}")
         return names
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def _level_name(cls, value: Any) -> Any:
+        if not isinstance(value, str):
+            return value
+        name = value.strip().upper()
+        if name not in logging.getLevelNamesMapping():
+            raise ValueError("not a logging level name")
+        return name
 
     @model_validator(mode="after")
     def _check(self) -> "Settings":

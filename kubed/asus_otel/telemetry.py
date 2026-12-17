@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 import time
 import uuid
 from collections.abc import Callable
@@ -95,31 +96,52 @@ class Telemetry:
     _closed: bool = field(default=False, repr=False)
 
     def shutdown(self, timeout_s: float) -> None:
-        """Flush and stop both providers, then the profiler, within ``timeout_s``.
+        """Flush and stop the logs, the metrics, then the profiler, in ``timeout_s``.
 
-        Each step gets what is left of the budget; a failing step never skips the next.
-        The meter provider's shutdown does the final collect and export itself.
+        Events go first so a slow metric export never starves them. Each
+        step runs in a daemon thread joined with what is left of the budget: the batch
+        log processor's flush ignores its timeout, and an exporter retries an endpoint
+        that never answers for longer than shutdown may take (RUN-6). A step that
+        overruns is left behind; a failing one never skips the next.
         """
         if self._closed:
             return
         self._closed = True
         deadline = time.monotonic() + timeout_s
 
-        def left_ms() -> int:
-            return max(0, int((deadline - time.monotonic()) * 1000))
+        def left() -> float:
+            return max(0.0, deadline - time.monotonic())
 
         steps: list[tuple[str, Callable[[], object]]] = [
-            ("meter shutdown", lambda: self.meter_provider.shutdown(left_ms())),
-            ("log flush", lambda: self.logger_provider.force_flush(left_ms())),
-            ("log shutdown", lambda: self.logger_provider.shutdown(left_ms())),
+            ("log flush", lambda: self.logger_provider.force_flush(_ms(left()))),
+            ("log shutdown", lambda: self.logger_provider.shutdown(_ms(left()))),
+            # the meter provider's shutdown does the final collect and export itself
+            ("meter shutdown", lambda: self.meter_provider.shutdown(_ms(left()))),
         ]
         if self.profiles:
             steps.append(("profiles shutdown", _stop_profiles))
         for name, step in steps:
-            try:
-                step()
-            except Exception as error:  # noqa: BLE001  # the rest must still run
-                log.warning("Telemetry %s failed: %s", name, type(error).__name__)
+            _within(name, step, left())
+
+
+def _ms(seconds: float) -> int:
+    return int(seconds * 1000)
+
+
+def _within(name: str, step: Callable[[], object], seconds: float) -> None:
+    """Run ``step`` in a daemon thread and wait at most ``seconds`` for it."""
+
+    def target() -> None:
+        try:
+            step()
+        except Exception as error:  # noqa: BLE001  # the rest must still run
+            log.warning("Telemetry %s failed: %s", name, type(error).__name__)
+
+    thread = threading.Thread(target=target, name=f"asus-otel-{name}", daemon=True)
+    thread.start()
+    thread.join(seconds)
+    if thread.is_alive():
+        log.warning("Telemetry %s did not finish in time", name)
 
 
 def _stop_profiles() -> None:

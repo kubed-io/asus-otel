@@ -13,6 +13,7 @@ import json
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Literal
 
 from asusrouter import AsusData, AsusRouter
@@ -86,8 +87,10 @@ class Step:
 class FakeAsusRouter:
     """Answers COL-2's reads from `fixtures`; records every call in `calls`.
 
-    `on_request`, when set, sees each request an `async_get_data` would have made: the status
-    (200) of one that ended, or ``None`` for one that raised. A ``cached`` read makes none.
+    Each request an `async_get_data` would have made is reported: the status (200) of one
+    that ended, or ``None`` for one that raised. A ``cached`` read makes none. `on_request`,
+    when set, hears it; otherwise it goes through the trace configs of the `session` the
+    fake was handed, as the library's requests do.
     """
 
     def __init__(
@@ -135,12 +138,12 @@ class FakeAsusRouter:
                     break
                 except asyncio.CancelledError as exc:
                     if method != "async_connect":
-                        self._request_failed(method)
+                        await self._request_failed(method)
                         raise AsusRouterTimeoutError("synthetic: cancelled") from exc
             else:
                 return None  # connection.py: a cancelled connect returns False
         if step.outcome == "error":
-            self._request_failed(method)
+            await self._request_failed(method)
             error = step.error or AsusRouterConnectionError("synthetic failure")
             if method == "async_connect" and isinstance(
                 error, AsusRouterSSLCertificateError
@@ -149,9 +152,25 @@ class FakeAsusRouter:
             raise error
         return step.outcome
 
-    def _request_failed(self, method: str) -> None:
-        if method == "async_get_data" and self.on_request is not None:
-            self.on_request(None)
+    async def _request_failed(self, method: str) -> None:
+        if method == "async_get_data":
+            await self._requested(None)
+
+    async def _requested(self, status: int | None) -> None:
+        if self.on_request is not None:
+            self.on_request(status)
+            return
+        session = self.init_kwargs.get("session")
+        if session is None:
+            return
+        for config in session.trace_configs:
+            if status is None:
+                await config.on_request_exception.send(
+                    session, SimpleNamespace(), SimpleNamespace()
+                )
+            else:
+                params = SimpleNamespace(response=SimpleNamespace(status=status))
+                await config.on_request_end.send(session, SimpleNamespace(), params)
 
     async def async_connect(self) -> bool:
         self.calls.append(("async_connect",))
@@ -166,16 +185,14 @@ class FakeAsusRouter:
         self.calls.append(("async_get_data", datatype, force))
         outcome = await self._step("async_get_data", datatype)
         if outcome == "repeat" and datatype in self._last:
-            if self.on_request is not None:
-                self.on_request(200)
+            await self._requested(200)
             return self._last[datatype]
         if outcome == "cached":
             if datatype not in self._last:
                 self._last[datatype] = copy.deepcopy(self._fixture(datatype))
             return self._last[datatype]
         value = {} if outcome == "empty" else copy.deepcopy(self._fixture(datatype))
-        if self.on_request is not None:
-            self.on_request(200)
+        await self._requested(200)
         self._last[datatype] = value
         return value
 

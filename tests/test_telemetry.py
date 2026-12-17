@@ -5,11 +5,14 @@ from __future__ import annotations
 import logging
 import subprocess
 import sys
+import threading
+import time
 import types
 from typing import Any
 
 import pytest
 from opentelemetry.sdk.logs.export import (
+    BatchLogRecordProcessor,
     InMemoryLogRecordExporter,
     SimpleLogRecordProcessor,
 )
@@ -22,7 +25,7 @@ from kubed.asus_otel.telemetry import (
     start_profiles,
     start_telemetry,
 )
-from tests.conftest import ROUTER_ENV
+from tests.conftest import ROUTER_ENV, Recording, RecordingProcessor
 
 ADDRESS = "https://pyroscope.example.com"
 
@@ -138,9 +141,59 @@ def test_shutdown_flushes_and_stops_both_providers_and_profiles(
     assert telemetry.profiles is True
     telemetry.shutdown(1)
     assert stub.shutdowns == 1
-    assert logs._stopped  # type: ignore[attr-defined]
+    # stopped: what is emitted afterwards is never exported
+    telemetry.logger_provider.get_logger("t").emit(body="late")
+    assert logs.get_finished_logs() == ()
     telemetry.shutdown(1)  # a second call is harmless
     assert stub.shutdowns == 1
+
+
+def test_shutdown_stops_the_logs_before_the_metrics() -> None:
+    """Ruling 35: events are flushed first, so a slow metric export never starves them."""
+    order: list[str] = []
+    telemetry = start_telemetry(
+        settings(),
+        metric_reader=Recording(order),
+        log_processor=RecordingProcessor(order, InMemoryLogRecordExporter()),
+    )
+    telemetry.shutdown(1)
+    assert order == ["log flush", "log shutdown", "meter shutdown"]
+
+
+class Hanging(InMemoryLogRecordExporter):
+    """An exporter whose endpoint never answers, until the test lets it go."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.release = threading.Event()
+
+    def export(self, batch: Any) -> Any:
+        self.release.wait(30)
+        return super().export(batch)
+
+
+def test_shutdown_returns_within_its_budget_when_the_endpoint_hangs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RUN-6: a flush that never returns, and a profiler that never stops, are left."""
+    stub = StubPyroscope(result=True)
+    release = threading.Event()
+    monkeypatch.setattr(stub, "shutdown", lambda: release.wait(30))
+    monkeypatch.setitem(sys.modules, "pyroscope", stub)
+    hanging = Hanging()
+    telemetry = start_telemetry(
+        settings(ASUS_OTEL_PROFILES=ADDRESS),
+        metric_reader=InMemoryMetricReader(),
+        log_processor=BatchLogRecordProcessor(hanging),
+    )
+    telemetry.logger_provider.get_logger("t").emit(body="queued")
+    try:
+        started = time.monotonic()
+        telemetry.shutdown(1)
+        assert time.monotonic() - started < 1.5
+    finally:
+        hanging.release.set()
+        release.set()
 
 
 def test_shutdown_survives_a_failing_step(monkeypatch: pytest.MonkeyPatch) -> None:

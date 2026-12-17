@@ -62,7 +62,8 @@ the `clients` or `client` group is enabled (CFG-7); with both off, this setting 
 `ASUS_OTEL_INTERVAL`.
 
 **CFG-10.** *(proposed)* `ASUS_OTEL_HEALTH_PORT` is the health endpoint's port (RUN-4), default
-`8000`. `ASUS_OTEL_LOG_LEVEL` is the process log level, default `INFO`.
+`8000`. `ASUS_OTEL_LOG_LEVEL` is the process log level, a `logging` level name in any case,
+default `INFO`.
 
 ## Profiles
 
