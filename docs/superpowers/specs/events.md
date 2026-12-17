@@ -26,10 +26,12 @@ that poll and keeps its last reading.
 
 **EVT-3.** *(proposed)* An event's attributes hold the changed fields under `previous.<field>` and
 `current.<field>`, plus the identifying attributes of the thing that changed, named as in
-[metrics](metrics.md) (`asus.wan.unit`, `asus.port.id`).
+[metrics](metrics.md) (`asus.wan.unit`, `asus.port.id`). A value the router does not state is
+left out, as in MET-9: a WAN unit that loses its gateway carries `previous.gateway` alone.
 
 **EVT-4.** *(proposed)* Severity is `WARN` when something went down or away (a WAN disconnecting,
-a port losing its link, the router becoming unreachable), and `INFO` for every other change.
+a port losing its link, the router becoming unreachable, a VPN unit going down, a client
+disconnecting), and `INFO` for every other change.
 
 ## The events
 
@@ -38,6 +40,8 @@ or `protocol` changed.
 
 **EVT-6.** *(proposed)* `asus.router.rebooted`: the boot time moved later by more than two
 intervals. `asus.router.unreachable` and `asus.router.reachable`: `asus.router.up` changed (MET-5).
+The first poll after start is the baseline for `asus.router.up` too, so a router that is down when
+the process starts raises no `unreachable`, and the first poll that reaches it raises `reachable`.
 `asus.firmware.changed`: the running firmware version changed.
 
 **EVT-7.** *(proposed)* `asus.port.changed`: a port's link went up or down, or its link rate
@@ -45,7 +49,7 @@ changed. `asus.vpn.changed`: a VPN unit went up or down.
 
 **EVT-8.** *(proposed)* `asus.client.connected` and `asus.client.disconnected`, only when
 `ASUS_OTEL_CLIENT_EVENTS` is on (CFG-8), with `asus.client.mac`, `asus.client.name`,
-`asus.client.ip` and `asus.connection.type`.
+`asus.client.ip` and `asus.connection.type`: where the client is, or where it was when it left.
 
 **EVT-9.** *(proposed)* No event is raised for a counter's growth, a gauge's ordinary movement (CPU,
 memory, temperature, RSSI) or a speed test result. Those are metrics only.

@@ -110,11 +110,17 @@ def router_up(snapshot: Snapshot) -> list[Point]:
     return [(1 if snapshot.up else 0, {})]
 
 
-def router_info(snapshot: Snapshot) -> list[Point]:
+def firmware_version(snapshot: Snapshot) -> str | None:
+    """The running firmware's version."""
     current = (reading(snapshot, AsusData.FIRMWARE) or {}).get("current")
-    if current is None:
+    return None if current is None else str(current)
+
+
+def router_info(snapshot: Snapshot) -> list[Point]:
+    version = firmware_version(snapshot)
+    if version is None:
         return []
-    attributes: Attributes = {"asus.firmware.version": str(current)}
+    attributes: Attributes = {"asus.firmware.version": version}
     if snapshot.model:
         attributes["asus.router.model"] = snapshot.model
     return [(1, attributes)]
@@ -252,15 +258,21 @@ def wan_units(snapshot: Snapshot) -> list[tuple[int, Mapping[Any, Any]]]:
     ]
 
 
+def wan_is_connected(found: Mapping[Any, Any]) -> bool | None:
+    """Whether the unit's WAN state is connected; None when it states none."""
+    state = found.get("state")
+    if not isinstance(state, ConnectionStatus):
+        return None
+    return state is ConnectionStatus.CONNECTED
+
+
 def wan_connected(snapshot: Snapshot) -> list[Point]:
-    return [
-        (
-            int(found["state"] is ConnectionStatus.CONNECTED),
-            {"asus.wan.unit": str(unit)},
-        )
-        for unit, found in wan_units(snapshot)
-        if isinstance(found.get("state"), ConnectionStatus)
-    ]
+    pairs: list[Point] = []
+    for unit, found in wan_units(snapshot):
+        connected = wan_is_connected(found)
+        if connected is not None:
+            pairs.append((int(connected), {"asus.wan.unit": str(unit)}))
+    return pairs
 
 
 def known(value: Any) -> str | None:
@@ -270,20 +282,26 @@ def known(value: Any) -> str | None:
     return text if text and text != "0.0.0.0" else None
 
 
+def wan_fields(found: Mapping[Any, Any]) -> dict[str, str | None]:
+    """The unit's `ip`, `real_ip`, `gateway` and `protocol`, None where it has none."""
+    main = section(found, "main") or {}
+    return {
+        "ip": known(main.get("ip_address")),
+        "real_ip": known(found.get("real_ip")),
+        "gateway": known(main.get("gateway")),
+        "protocol": known(found.get("protocol")),
+    }
+
+
 def wan_info(snapshot: Snapshot) -> list[Point]:
     """Each unit's address, gateway and protocol; an attribute the router has no value
     for is left out rather than empty."""
     pairs = []
     for unit, found in wan_units(snapshot):
-        main = section(found, "main") or {}
-        stated = {
-            "asus.wan.ip": known(main.get("ip_address")),
-            "asus.wan.real_ip": known(found.get("real_ip")),
-            "asus.wan.gateway": known(main.get("gateway")),
-            "asus.wan.protocol": known(found.get("protocol")),
-        }
         attributes: Attributes = {"asus.wan.unit": str(unit)}
-        attributes.update({k: v for k, v in stated.items() if v is not None})
+        for field, value in wan_fields(found).items():
+            if value is not None:
+                attributes[f"asus.wan.{field}"] = value
         pairs.append((1, attributes))
     return pairs
 
@@ -306,25 +324,33 @@ def ports(snapshot: Snapshot) -> list[tuple[str, str, Mapping[Any, Any]]]:
     return found
 
 
+def port_is_up(port: Mapping[Any, Any]) -> bool | None:
+    """Whether the port has a link; None when the router does not say."""
+    state = port.get("state")
+    return state if isinstance(state, bool) else None
+
+
+def link_rate(port: Mapping[Any, Any]) -> int | None:
+    """The negotiated rate in bit/s; the library counts Mbit/s, 0 for a port with no
+    link and UNKNOWN (negative) for one it cannot tell, which is None here."""
+    mbit = number(port.get("link_rate"))
+    return scaled(mbit, MBIT) if mbit is not None and mbit >= 0 else None
+
+
 def port_up(snapshot: Snapshot) -> list[Point]:
-    return [
-        (int(port["state"]), {"asus.port.role": role, "asus.port.id": port_id})
-        for role, port_id, port in ports(snapshot)
-        if isinstance(port.get("state"), bool)
-    ]
+    pairs: list[Point] = []
+    for role, port_id, port in ports(snapshot):
+        up = port_is_up(port)
+        if up is not None:
+            pairs.append((int(up), {"asus.port.role": role, "asus.port.id": port_id}))
+    return pairs
 
 
 def port_link_rate(snapshot: Snapshot) -> list[Point]:
-    """The negotiated rate; the library counts Mbit/s, 0 for a port with no link and
-    UNKNOWN (negative) for one it cannot tell."""
-    pairs = []
-    for role, port_id, port in ports(snapshot):
-        mbit = number(port.get("link_rate"))
-        if mbit is not None and mbit >= 0:
-            pairs.append(
-                (scaled(mbit, MBIT), {"asus.port.role": role, "asus.port.id": port_id})
-            )
-    return points(pairs)
+    return points(
+        (link_rate(port), {"asus.port.role": role, "asus.port.id": port_id})
+        for role, port_id, port in ports(snapshot)
+    )
 
 
 # MET-11, MET-12: clients
@@ -448,17 +474,20 @@ def vpn_slots(snapshot: Snapshot) -> list[tuple[str, str, Any]]:
     return found
 
 
+def vpn_is_up(state: Any) -> bool | None:
+    """Whether a slot's state is up; None for a slot that is not configured."""
+    if not isinstance(state, Enum) or any(state is unknown for unknown in UNCONFIGURED):
+        return None
+    return any(state is up for up in UP)
+
+
 def vpn_up(snapshot: Snapshot) -> list[Point]:
-    return [
-        (
-            int(any(state is up for up in UP)),
-            {"asus.vpn.type": name, "asus.vpn.unit": unit},
-        )
-        for name, unit, state in vpn_slots(snapshot)
-        if state is not None
-        and isinstance(state, Enum)
-        and not any(state is unknown for unknown in UNCONFIGURED)
-    ]
+    pairs: list[Point] = []
+    for name, unit, state in vpn_slots(snapshot):
+        up = vpn_is_up(state)
+        if up is not None:
+            pairs.append((int(up), {"asus.vpn.type": name, "asus.vpn.unit": unit}))
+    return pairs
 
 
 # MET-14: speedtest
