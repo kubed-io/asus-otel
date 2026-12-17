@@ -79,6 +79,10 @@ the active uplink's address through, it changes on a failover. `asus.wan.real_ip
 own view of the public address the internet sees, which differs from `asus.wan.ip` behind another
 NAT.
 
+`asus.wan.connected` is 1 when the unit's WAN state is connected. An attribute whose value the
+router does not hold, empty or the zero address `0.0.0.0`, is left out; an idle second WAN unit
+carries only its protocol. The reading's `internet` and `dualwan` sections are not units.
+
 **MET-10.** *(proposed)* The `ports` group, per physical port (`asus.port.id`, `asus.port.role`
 `wan` or `lan`):
 
@@ -87,21 +91,42 @@ NAT.
 | `asus.port.up` | gauge | 1 |
 | `asus.port.link_rate` | gauge | bit/s |
 
+The library reports each rate in Mbit/s, so the value is multiplied by 1e6; a port with no link is
+0, and a rate the router cannot tell is not observed. `asus.port.id` is the router's port number as
+text. USB ports are not Ethernet ports and are not observed.
+
 **MET-11.** *(proposed)* The `clients` group: `asus.clients.connected`, a gauge in `{client}`, with
 `asus.connection.type` (`wired`, `wifi_2ghz`, `wifi_5ghz`, `wifi_5ghz2`, `wifi_6ghz`) and
-`asus.guest` (`true`, `false`).
+`asus.guest` (`true`, `false`). Only clients whose state is connected count. Every type and guest
+pair is observed, 0 when empty, so a series does not vanish when its last client leaves; a wired
+client is never a guest.
 
 **MET-12.** *(proposed)* The `client` group, off by default because it is one series per device:
 `asus.client.online` (gauge) and `asus.client.rssi` (gauge, `dBm`, wireless clients only), each with
-`asus.client.mac`, `asus.client.name` and `asus.connection.type`.
+`asus.client.mac`, `asus.client.name` and `asus.connection.type`. `asus.client.online` covers every
+client the router remembers, 1 when connected and 0 when not; an offline client's
+`asus.connection.type` is `disconnected`, as the router gives no type for it, and a client with no
+name carries no `asus.client.name`.
 
 **MET-13.** *(proposed)* The `vpn` group: `asus.vpn.up`, a gauge, with `asus.vpn.type`
 (`openvpn_client`, `openvpn_server`, `wireguard_client`, `wireguard_server`, `vpnc`) and
 `asus.vpn.unit`, for each configured unit.
 
+A unit is configured when the router states its state. The library fills the five client slots of
+OpenVPN and WireGuard with an unknown state when VPN Fusion has no such profile, and those are not
+observed. A client is up (1) when connected; the OpenVPN server is up when running, which is
+not while it is only starting; the WireGuard server is up when on. `vpnc` covers VPN Fusion's other
+profile types (L2TP, PPTP, Surfshark), whose unit is `<type>-<id>`, such as `pptp-1`; its OpenVPN
+and WireGuard profiles are already `openvpn_client` and `wireguard_client`.
+
 **MET-14.** *(proposed)* The `speedtest` group reads the router's last stored Ookla result and never
 starts a test: `asus.speedtest.download` and `asus.speedtest.upload` (gauges, `bit/s`),
 `asus.speedtest.latency` (gauge, `s`), and `asus.speedtest.timestamp` (gauge, `s` since the epoch).
+
+The values come from the last finished step of Ookla's stored result: `bandwidth` is bytes per
+second, so the download and upload are multiplied by 8, and the latency is the result's idle ping,
+which the router gives in milliseconds. Until a test has run the router returns nothing, and none of
+the four is observed.
 
 ## The collector's own instruments
 

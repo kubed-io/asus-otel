@@ -11,9 +11,20 @@ import logging
 import math
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
+from enum import Enum
 from typing import Any, Literal
 
 from asusrouter import AsusData
+from asusrouter.modules.client import AsusClient
+from asusrouter.modules.connection import (
+    ConnectionState,
+    ConnectionStatus,
+    ConnectionType,
+)
+from asusrouter.modules.openvpn import AsusOVPNClient, AsusOVPNServer
+from asusrouter.modules.vpnc import AsusVPNC, AsusVPNType
+from asusrouter.modules.wireguard import AsusWireGuardServer
 from asusrouter.modules.wlan import Wlan
 from opentelemetry.metrics import CallbackOptions, Meter, Observation
 
@@ -227,6 +238,274 @@ def network_io(snapshot: Snapshot) -> list[Point]:
     return points(pairs)
 
 
+# MET-9: wan
+
+
+def wan_units(snapshot: Snapshot) -> list[tuple[int, Mapping[Any, Any]]]:
+    """The WAN units. The reading is keyed by integer unit; `internet`, `dualwan` and
+    the rest are sections of the router, not units."""
+    return [
+        (unit, found)
+        for unit, found in (reading(snapshot, AsusData.WAN) or {}).items()
+        if isinstance(unit, int) and not isinstance(unit, bool)
+        if isinstance(found, Mapping)
+    ]
+
+
+def wan_connected(snapshot: Snapshot) -> list[Point]:
+    return [
+        (
+            int(found["state"] is ConnectionStatus.CONNECTED),
+            {"asus.wan.unit": str(unit)},
+        )
+        for unit, found in wan_units(snapshot)
+        if isinstance(found.get("state"), ConnectionStatus)
+    ]
+
+
+def known(value: Any) -> str | None:
+    """A text the router stated: not empty, nor the zero address it holds for none."""
+    value = getattr(value, "value", value)
+    text = value if isinstance(value, str) else None
+    return text if text and text != "0.0.0.0" else None
+
+
+def wan_info(snapshot: Snapshot) -> list[Point]:
+    """Each unit's address, gateway and protocol; an attribute the router has no value
+    for is left out rather than empty."""
+    pairs = []
+    for unit, found in wan_units(snapshot):
+        main = section(found, "main") or {}
+        stated = {
+            "asus.wan.ip": known(main.get("ip_address")),
+            "asus.wan.real_ip": known(found.get("real_ip")),
+            "asus.wan.gateway": known(main.get("gateway")),
+            "asus.wan.protocol": known(found.get("protocol")),
+        }
+        attributes: Attributes = {"asus.wan.unit": str(unit)}
+        attributes.update({k: v for k, v in stated.items() if v is not None})
+        pairs.append((1, attributes))
+    return pairs
+
+
+# MET-10: ports
+
+MBIT = 1_000_000
+PORT_ROLES = ("wan", "lan")
+
+
+def ports(snapshot: Snapshot) -> list[tuple[str, str, Mapping[Any, Any]]]:
+    """The Ethernet ports as (role, id, port); USB ports are not observed."""
+    found = []
+    for port_type, by_unit in (reading(snapshot, AsusData.PORTS) or {}).items():
+        role = getattr(port_type, "value", port_type)
+        if role in PORT_ROLES and isinstance(by_unit, Mapping):
+            for port in by_unit.values():
+                if isinstance(port, Mapping) and number(port.get("id")) is not None:
+                    found.append((role, str(port["id"]), port))
+    return found
+
+
+def port_up(snapshot: Snapshot) -> list[Point]:
+    return [
+        (int(port["state"]), {"asus.port.role": role, "asus.port.id": port_id})
+        for role, port_id, port in ports(snapshot)
+        if isinstance(port.get("state"), bool)
+    ]
+
+
+def port_link_rate(snapshot: Snapshot) -> list[Point]:
+    """The negotiated rate; the library counts Mbit/s, 0 for a port with no link and
+    UNKNOWN (negative) for one it cannot tell."""
+    pairs = []
+    for role, port_id, port in ports(snapshot):
+        mbit = number(port.get("link_rate"))
+        if mbit is not None and mbit >= 0:
+            pairs.append(
+                (scaled(mbit, MBIT), {"asus.port.role": role, "asus.port.id": port_id})
+            )
+    return points(pairs)
+
+
+# MET-11, MET-12: clients
+
+CONNECTION_TYPES = {
+    ConnectionType.WIRED: "wired",
+    ConnectionType.WLAN_2G: "wifi_2ghz",
+    ConnectionType.WLAN_5G: "wifi_5ghz",
+    ConnectionType.WLAN_5G2: "wifi_5ghz2",
+    ConnectionType.WLAN_6G: "wifi_6ghz",
+    ConnectionType.DISCONNECTED: "disconnected",
+}
+
+
+def clients(snapshot: Snapshot) -> list[AsusClient]:
+    return [
+        found
+        for found in (reading(snapshot, AsusData.CLIENTS) or {}).values()
+        if isinstance(found, AsusClient)
+    ]
+
+
+def is_connected(client: AsusClient) -> bool:
+    return client.state is ConnectionState.CONNECTED
+
+
+def clients_connected(snapshot: Snapshot) -> list[Point]:
+    """Connected clients by type and guest network, every pair counted, even at zero, so
+    a series does not vanish when its last client leaves. A wired client has no guest
+    network."""
+    found = clients(snapshot)
+    if not found and reading(snapshot, AsusData.CLIENTS) is None:
+        return []
+    counts: dict[tuple[str, str], int] = {}
+    for connection_type, name in CONNECTION_TYPES.items():
+        if connection_type is not ConnectionType.DISCONNECTED:
+            for guest in ("false",) if name == "wired" else ("false", "true"):
+                counts[(name, guest)] = 0
+    for client in found:
+        name = CONNECTION_TYPES.get(client.connection.type)
+        if is_connected(client) and name not in (None, "disconnected"):
+            guest = "true" if getattr(client.connection, "guest", None) else "false"
+            counts[(name, guest)] = counts.get((name, guest), 0) + 1
+    return [
+        (count, {"asus.connection.type": name, "asus.guest": guest})
+        for (name, guest), count in counts.items()
+    ]
+
+
+def client_attributes(client: AsusClient) -> Attributes | None:
+    mac = client.description.mac
+    if not isinstance(mac, str) or not mac:
+        return None
+    attributes: Attributes = {"asus.client.mac": mac}
+    if isinstance(client.description.name, str) and client.description.name:
+        attributes["asus.client.name"] = client.description.name
+    name = CONNECTION_TYPES.get(client.connection.type)
+    if name is None:
+        return None
+    attributes["asus.connection.type"] = name
+    return attributes
+
+
+def client_online(snapshot: Snapshot) -> list[Point]:
+    """Every client the router remembers: 1 when connected, 0 when not."""
+    pairs = []
+    for client in clients(snapshot):
+        attributes = client_attributes(client)
+        if attributes is not None:
+            pairs.append((int(is_connected(client)), attributes))
+    return pairs
+
+
+def client_rssi(snapshot: Snapshot) -> list[Point]:
+    """Signal strength of connected wireless clients, in dBm."""
+    pairs = []
+    for client in clients(snapshot):
+        attributes = client_attributes(client)
+        if attributes is not None and is_connected(client):
+            pairs.append((getattr(client.connection, "rssi", None), attributes))
+    return points(pairs)
+
+
+# MET-13: vpn
+
+# A slot is configured when the router states its state: the library pads the five
+# client slots of OpenVPN and WireGuard with UNKNOWN, and a server slot is present
+# only when the router has one. The states are IntEnums that compare equal by value
+# across classes, so they are matched by identity.
+UNCONFIGURED = (AsusVPNC.UNKNOWN, AsusOVPNClient.UNKNOWN, AsusOVPNServer.UNKNOWN)
+UP = (
+    AsusVPNC.CONNECTED,
+    AsusOVPNClient.CONNECTED,
+    AsusOVPNServer.CONNECTED,
+    AsusWireGuardServer.ON,
+)
+VPN_CATEGORIES = (
+    (AsusData.OPENVPN_CLIENT, "openvpn_client"),
+    (AsusData.OPENVPN_SERVER, "openvpn_server"),
+    (AsusData.WIREGUARD_CLIENT, "wireguard_client"),
+    (AsusData.WIREGUARD_SERVER, "wireguard_server"),
+)
+# VPN Fusion's OpenVPN and WireGuard profiles are in their own categories
+FUSION_OTHER = (AsusVPNType.L2TP, AsusVPNType.PPTP, AsusVPNType.SURFSHARK)
+
+
+def vpn_slots(snapshot: Snapshot) -> list[tuple[str, str, Any]]:
+    """(type, unit, state) of every configured slot."""
+    found = []
+    for category, name in VPN_CATEGORIES:
+        for unit, slot in (reading(snapshot, category) or {}).items():
+            if isinstance(slot, Mapping):
+                found.append((name, str(unit), slot.get("state")))
+    for fusion_type, profiles in (reading(snapshot, AsusData.VPNC) or {}).items():
+        if fusion_type in FUSION_OTHER and isinstance(profiles, Mapping):
+            for unit, slot in profiles.items():
+                if isinstance(slot, Mapping):
+                    unit_name = f"{fusion_type.value.lower()}-{unit}"
+                    found.append(("vpnc", unit_name, slot.get("state")))
+    return found
+
+
+def vpn_up(snapshot: Snapshot) -> list[Point]:
+    return [
+        (
+            int(any(state is up for up in UP)),
+            {"asus.vpn.type": name, "asus.vpn.unit": unit},
+        )
+        for name, unit, state in vpn_slots(snapshot)
+        if state is not None
+        and isinstance(state, Enum)
+        and not any(state is unknown for unknown in UNCONFIGURED)
+    ]
+
+
+# MET-14: speedtest
+
+
+def last_result(snapshot: Snapshot) -> Mapping[Any, Any] | None:
+    """The router's stored result: the last finished step of Ookla's progress list,
+    which is empty until a test has run."""
+    steps = snapshot.readings.get(AsusData.SPEEDTEST_RESULT)
+    if not isinstance(steps, list):
+        return None
+    for step in reversed(steps):
+        if isinstance(step, Mapping) and step.get("type") == "result":
+            return step
+    return None
+
+
+def speedtest_rate(snapshot: Snapshot, direction: str) -> list[Point]:
+    """Ookla's `bandwidth` is bytes per second."""
+    bits = scaled((section(last_result(snapshot), direction) or {}).get("bandwidth"), 8)
+    return [] if bits is None else [(bits, {})]
+
+
+def speedtest_download(snapshot: Snapshot) -> list[Point]:
+    return speedtest_rate(snapshot, "download")
+
+
+def speedtest_upload(snapshot: Snapshot) -> list[Point]:
+    return speedtest_rate(snapshot, "upload")
+
+
+def speedtest_latency(snapshot: Snapshot) -> list[Point]:
+    """Ookla's idle latency, in milliseconds."""
+    millis = number((section(last_result(snapshot), "ping") or {}).get("latency"))
+    return [] if millis is None else [(millis / 1000, {})]
+
+
+def speedtest_timestamp(snapshot: Snapshot) -> list[Point]:
+    stamp = (last_result(snapshot) or {}).get("timestamp")
+    try:
+        moment = datetime.fromisoformat(stamp) if isinstance(stamp, str) else None
+    except ValueError:
+        return []
+    if moment is None or moment.tzinfo is None:
+        return []
+    return [(moment.timestamp(), {})]
+
+
 INSTRUMENTS: tuple[Instrument, ...] = (
     Instrument(
         "router",
@@ -313,6 +592,90 @@ INSTRUMENTS: tuple[Instrument, ...] = (
         "By",
         "Bytes received and transmitted per interface",
         network_io,
+    ),
+    Instrument(
+        "wan",
+        "asus.wan.connected",
+        "gauge",
+        "1",
+        "1 when the WAN unit is connected",
+        wan_connected,
+    ),
+    Instrument(
+        "wan",
+        "asus.wan.info",
+        "gauge",
+        "1",
+        "The WAN unit's address, gateway and protocol",
+        wan_info,
+    ),
+    Instrument(
+        "ports", "asus.port.up", "gauge", "1", "1 when the port has a link", port_up
+    ),
+    Instrument(
+        "ports",
+        "asus.port.link_rate",
+        "gauge",
+        "bit/s",
+        "The port's negotiated link rate",
+        port_link_rate,
+    ),
+    Instrument(
+        "clients",
+        "asus.clients.connected",
+        "gauge",
+        "{client}",
+        "Connected clients by connection type and guest network",
+        clients_connected,
+    ),
+    Instrument(
+        "client",
+        "asus.client.online",
+        "gauge",
+        "1",
+        "1 when the client is connected",
+        client_online,
+    ),
+    Instrument(
+        "client",
+        "asus.client.rssi",
+        "gauge",
+        "dBm",
+        "A connected wireless client's signal strength",
+        client_rssi,
+    ),
+    Instrument("vpn", "asus.vpn.up", "gauge", "1", "1 when the VPN unit is up", vpn_up),
+    Instrument(
+        "speedtest",
+        "asus.speedtest.download",
+        "gauge",
+        "bit/s",
+        "Download rate of the router's last speed test",
+        speedtest_download,
+    ),
+    Instrument(
+        "speedtest",
+        "asus.speedtest.upload",
+        "gauge",
+        "bit/s",
+        "Upload rate of the router's last speed test",
+        speedtest_upload,
+    ),
+    Instrument(
+        "speedtest",
+        "asus.speedtest.latency",
+        "gauge",
+        "s",
+        "Latency of the router's last speed test",
+        speedtest_latency,
+    ),
+    Instrument(
+        "speedtest",
+        "asus.speedtest.timestamp",
+        "gauge",
+        "s",
+        "When the router's last speed test finished, in seconds since the epoch",
+        speedtest_timestamp,
     ),
 )
 
