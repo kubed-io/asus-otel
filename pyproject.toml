@@ -32,7 +32,7 @@ maintainers = [{ name = "kubed-io" }]
 # the version the code is written against, each ceiling the next major.
 dependencies = [
   # The router's web API, the one its phone app uses.
-  "asusrouter>=1.21.4,<2",
+  "asusrouter>=1.21.4,<3",
   # The session handed to AsusRouter, and the health endpoint. asusrouter brings
   # it; it is named because the code imports it.
   "aiohttp>=3.14,<4",
