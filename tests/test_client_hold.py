@@ -15,10 +15,9 @@ from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 
 from kubed.asus_otel.collector import Collector
-from kubed.asus_otel.config import load_settings
 from kubed.asus_otel.events import Event, EventDetector
 from kubed.asus_otel.metrics import register_observables
-from tests.conftest import ROUTER_ENV, MakeCollector, points
+from tests.conftest import ROUTER_ENV, MakeCollector, load_settings, points
 from tests.fake_router import FakeAsusRouter, fixtures
 
 GROUPS = frozenset({"clients", "client"})

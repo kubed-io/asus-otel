@@ -1,13 +1,11 @@
 """Settings (CFG): everything the process reads from the environment."""
 
-import logging
-import os
-from collections.abc import Mapping
 from pathlib import Path
 from typing import Annotated, Any
 
-from kubed.config import Key, NoDecode
-from kubed.core import Config, Field, Label, Property, config
+from kubed.config import NoDecode
+from kubed.core import Config, Field, Label, Logging, Property, config
+from kubed.core.logs.key import Level
 from pydantic import SecretStr, ValidationInfo, field_validator, model_validator
 
 from kubed.asus_otel.groups import ALL_GROUPS, DEFAULT_GROUPS
@@ -35,7 +33,6 @@ class Settings(Config):
 
     export_interval: int | None = Field(None, ge=1)
     health_port: int = Field(8000, ge=1, le=65535)
-    log_level: str = "INFO"
 
     profiles: SecretStr | None = Field(None, references=False)
     profile_cpu: bool = True
@@ -60,16 +57,6 @@ class Settings(Config):
         if unknown:
             raise ValueError(f"unknown group {', '.join(unknown)}")
         return names
-
-    @field_validator("log_level", mode="before")
-    @classmethod
-    def _level_name(cls, value: Any) -> Any:
-        if not isinstance(value, str):
-            return value
-        name = value.strip().upper()
-        if name not in logging.getLevelNamesMapping():
-            raise ValueError("not a logging level name")
-        return name
 
     @model_validator(mode="after")
     def _check(self) -> "Settings":
@@ -111,6 +98,15 @@ class Settings(Config):
 SETTINGS = Annotated[Property[Settings], Label("asus_otel")]
 
 
-def load_settings(environ: Mapping[str, str] = os.environ) -> Settings:
-    """Load the settings from `environ` (default: the process environment)."""
-    return Key("asus_otel", Settings).read(environ=environ).value
+@config("logging")
+class Logs(Logging):
+    """RUN-5, CFG-10."""
+
+    level: Level = Field("INFO", env="ASUS_OTEL_LOG_LEVEL", arg="--log-level")
+
+    @field_validator("level", mode="before")
+    @classmethod
+    def _other_names(cls, value: Any) -> Any:
+        # Python's other names for a level, which kubed-core doesn't know
+        names = {"WARN": "WARNING", "FATAL": "CRITICAL", "NOTSET": "DEBUG"}
+        return names.get(str(value).strip().upper(), value)

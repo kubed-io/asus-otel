@@ -69,10 +69,10 @@ from asusrouter.modules.ports import PortCapability, PortSpeed, PortType, USBSpe
 from asusrouter.modules.vpnc import AsusVPNC, AsusVPNType
 from asusrouter.modules.wireguard import AsusWireGuardClient, AsusWireGuardServer
 from asusrouter.modules.wlan import Wlan
-from kubed.config import ConfigError
+from kubed.core import App, KubedError
 
 from kubed.asus_otel.collector import ssl_for
-from kubed.asus_otel.config import Settings, load_settings
+from kubed.asus_otel.config import Settings
 from kubed.asus_otel.groups import ALL_GROUPS, categories_for
 
 # --- the stored form ---------------------------------------------------------------
@@ -541,11 +541,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     recorder.add_argument("directory", type=Path)
     args = parser.parse_args(argv)
+    app = App("fixtures.py", file="kubed.asus_otel.config", autoload=False)
     try:
-        settings = load_settings()
-    except ConfigError as exc:
-        print(exc, file=sys.stderr)
-        return 2
+        settings = app.config.asus_otel
+    except KubedError as error:
+        return app.report(error)
     try:
         asyncio.run(record(args.directory, settings))
     except FixtureError as exc:

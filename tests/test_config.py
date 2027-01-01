@@ -4,10 +4,11 @@ from pathlib import Path
 
 import pytest
 from asusrouter import AsusData
-from kubed.config import ConfigError
+from kubed.config import ConfigError, Key
 
-from kubed.asus_otel.config import load_settings
+from kubed.asus_otel.config import Logs
 from kubed.asus_otel.groups import ALL_GROUPS, DEFAULT_GROUPS, GROUPS, categories_for
+from tests.conftest import load_settings
 
 BASE = {
     "ASUS_OTEL_HOST": "router.example.com",
@@ -103,10 +104,15 @@ def test_export_interval_defaults_to_interval():
 
 def test_log_level_is_a_logging_level_name():
     """CFG-10: a level name in any case; anything else stops the start, unquoted."""
-    assert load_settings(env(LOG_LEVEL="debug")).log_level == "DEBUG"
-    assert load_settings(BASE).log_level == "INFO"
+
+    def level(**env: str) -> str:
+        return Key("logging", Logs).read(environ=env).value.level
+
+    assert level() == "INFO"
+    assert level(ASUS_OTEL_LOG_LEVEL="debug") == "DEBUG"
+    assert level(ASUS_OTEL_LOG_LEVEL=" Warn ") == "WARNING"
     with pytest.raises(ConfigError, match="ASUS_OTEL_LOG_LEVEL") as err:
-        load_settings(env(LOG_LEVEL="chatty"))
+        level(ASUS_OTEL_LOG_LEVEL="chatty")
     assert "chatty" not in str(err.value)
 
 

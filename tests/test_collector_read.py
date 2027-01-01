@@ -20,8 +20,9 @@ from asusrouter.error import (
 )
 
 from kubed.asus_otel.collector import Collector, ReadOutcome, RequestTracker, ssl_for
-from kubed.asus_otel.config import Settings, load_settings
+from kubed.asus_otel.config import Settings
 from kubed.asus_otel.groups import categories_for
+from tests.conftest import load_settings
 from tests.fake_router import FakeAsusRouter, Reads, Step, fixtures
 
 BASE = {

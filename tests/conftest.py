@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 from asusrouter import AsusData
+from kubed.config import Key
 from opentelemetry.sdk.logs.export import (
     InMemoryLogRecordExporter,
     SimpleLogRecordProcessor,
@@ -22,7 +23,7 @@ from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader, Metric
 
 from kubed.asus_otel.collector import Collector, ReadObserver
-from kubed.asus_otel.config import load_settings
+from kubed.asus_otel.config import Settings
 from tests.fake_router import FakeAsusRouter, Step, fixtures
 
 ROUTER_ENV = {
@@ -30,6 +31,12 @@ ROUTER_ENV = {
     "ASUS_OTEL_USERNAME": "admin",
     "ASUS_OTEL_PASSWORD": "not-a-real-password",
 }
+
+
+def load_settings(environ: Mapping[str, str]) -> Settings:
+    """The settings as the app reads them, from `environ` in place of its own."""
+    return Key("asus_otel", Settings).read(environ=environ).value
+
 
 Harness = tuple[MeterProvider, InMemoryMetricReader]
 MakeCollector = Callable[..., Awaitable[tuple[Collector, FakeAsusRouter]]]
@@ -95,7 +102,12 @@ async def collector_over_fake() -> AsyncIterator[MakeCollector]:
         env: Mapping[str, str] | None = None,
     ) -> tuple[Collector, FakeAsusRouter]:
         settings = load_settings(
-            {**ROUTER_ENV, "ASUS_OTEL_CATEGORIES": ",".join(groups), **(env or {})}
+            {
+                **ROUTER_ENV,
+                # `router` is always read, and a blank variable counts as not set
+                "ASUS_OTEL_CATEGORIES": ",".join(["router", *groups]),
+                **(env or {}),
+            }
         )
         made: list[FakeAsusRouter] = []
 

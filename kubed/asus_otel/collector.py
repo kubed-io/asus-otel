@@ -224,23 +224,6 @@ def _call(what: str, call: Callable[..., None], *args: Any) -> None:
         log.error("%s failed: %s", what, type(exc).__name__)
 
 
-async def _until(stop: asyncio.Event, call: Awaitable[Any]) -> bool:
-    """Run `call` unless `stop` is set first; then cancel it. True when it finished."""
-    task = asyncio.ensure_future(call)
-    stopper = asyncio.ensure_future(stop.wait())
-    try:
-        await asyncio.wait({task, stopper}, return_when=asyncio.FIRST_COMPLETED)
-    finally:
-        stopper.cancel()
-        if not task.done():
-            task.cancel()
-            await asyncio.wait({task})
-    if task.cancelled():
-        return False
-    task.result()
-    return True
-
-
 def _discard(task: asyncio.Future[Any]) -> None:
     if not task.cancelled():
         task.exception()  # retrieved, so asyncio does not log it
@@ -633,21 +616,20 @@ class Collector:
             return outcome, None, error
         return outcome, copy.deepcopy(reading), None
 
-    async def run(self, stop: asyncio.Event) -> None:
-        """Poll every interval from the last poll's start (COL-4) until `stop` is set.
+    async def run(self) -> None:
+        """Poll every interval from the last poll's start (COL-4) until cancelled.
 
-        Setting `stop` abandons the poll in progress. A poll that overruns starts the
-        next as it ends; polls never overlap.
+        That abandons the poll in progress. A poll that overruns starts the next as it
+        ends; polls never overlap.
         """
-        if self._router is None and not await _until(stop, self.start()):
-            return
-        while not stop.is_set():
-            if not await _until(stop, self.poll_once()) or stop.is_set():
-                return
+        if self._router is None:
+            await self.start()
+        while True:
+            await self.poll_once()
             assert self._last_poll_started is not None
             wait = self._last_poll_started + self._settings.interval - self._clock()
-            if wait > 0 and not await _until(stop, self._sleep(wait)):
-                return
+            if wait > 0:
+                await self._sleep(wait)
 
     async def close(self) -> None:
         """Log out once (COL-12) and close the session; later calls do nothing."""

@@ -19,13 +19,13 @@ from opentelemetry.sdk.logs.export import (
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 
 from kubed.asus_otel import __version__
-from kubed.asus_otel.config import Settings, load_settings
+from kubed.asus_otel.config import Settings
 from kubed.asus_otel.telemetry import (
     build_resource,
     start_profiles,
     start_telemetry,
 )
-from tests.conftest import ROUTER_ENV, Recording, RecordingProcessor
+from tests.conftest import ROUTER_ENV, Recording, RecordingProcessor, load_settings
 
 ADDRESS = "https://pyroscope.example.com"
 
@@ -238,10 +238,9 @@ def test_profiles_off_without_an_address() -> None:
     assert start_profiles(settings()) is False
     code = (
         "import sys\n"
-        "from kubed.asus_otel.config import load_settings\n"
+        "from kubed.asus_otel.config import Settings\n"
         "from kubed.asus_otel.telemetry import start_profiles\n"
-        "s = load_settings({'ASUS_OTEL_HOST': 'router.example.com',"
-        " 'ASUS_OTEL_USERNAME': 'u', 'ASUS_OTEL_PASSWORD': 'p'})\n"
+        "s = Settings(host='router.example.com', username='u', password='p')\n"
         "assert start_profiles(s) is False\n"
         "sys.exit(1 if 'pyroscope' in sys.modules else 0)\n"
     )
@@ -350,14 +349,13 @@ def test_providers_leave_shutdown_to_telemetry_at_exit() -> None:
     code = (
         "from opentelemetry.sdk.logs.export import (\n"
         "    InMemoryLogRecordExporter, SimpleLogRecordProcessor)\n"
-        "from kubed.asus_otel.config import load_settings\n"
+        "from kubed.asus_otel.config import Settings\n"
         "from kubed.asus_otel.telemetry import start_telemetry\n"
         "from tests.conftest import Recording, RecordingProcessor\n"
         "class Order(list):\n"
         "    def append(self, item):\n"
         "        print(item)\n"
-        "s = load_settings({'ASUS_OTEL_HOST': 'router.example.com',"
-        " 'ASUS_OTEL_USERNAME': 'u', 'ASUS_OTEL_PASSWORD': 'p'})\n"
+        "s = Settings(host='router.example.com', username='u', password='p')\n"
         "order = Order()\n"
         "start_telemetry(s, metric_reader=Recording(order),"
         " log_processor=RecordingProcessor(order, InMemoryLogRecordExporter()))\n"

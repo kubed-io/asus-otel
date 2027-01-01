@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import gc
 import itertools
 import logging
@@ -22,7 +23,8 @@ from asusrouter.error import (
 from asusrouter.modules.endpoint.error import AccessError
 
 from kubed.asus_otel.collector import GRACE, Collector, Snapshot
-from kubed.asus_otel.config import Settings, load_settings
+from kubed.asus_otel.config import Settings
+from tests.conftest import load_settings
 from tests.fake_router import FakeAsusRouter, Reads, Step, fixtures
 
 PASSWORD = "not-a-real-password"
@@ -84,7 +86,17 @@ class Rig:
                 self.stop.set()
 
         self.collector.subscribe(seen)
-        await asyncio.wait_for(self.collector.run(self.stop), timeout=5)
+        await asyncio.wait_for(self.until_stopped(), timeout=5)
+
+    async def until_stopped(self) -> None:
+        """The loop, cancelled at `stop` as the worker is that runs it."""
+        loop = asyncio.create_task(self.collector.run())
+        stopped = asyncio.create_task(self.stop.wait())
+        await asyncio.wait({loop, stopped}, return_when=asyncio.FIRST_COMPLETED)
+        stopped.cancel()
+        loop.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await loop
 
 
 Make = Callable[..., Rig]
@@ -133,12 +145,13 @@ async def rig() -> AsyncIterator[Make]:
             fakes.append(fake)
             return fake
 
+        async def pause(seconds: float) -> None:
+            if made_rig.stop.is_set():
+                await asyncio.Event().wait()  # until the loop is cancelled
+            await (sleep or clock.sleep)(seconds)
+
         collector = Collector(
-            settings,
-            router_factory=factory,
-            observer=reads,
-            clock=clock,
-            sleep=sleep or clock.sleep,
+            settings, router_factory=factory, observer=reads, clock=clock, sleep=pause
         )
         made_rig = Rig(collector, clock, reads, fakes)
         made.append(made_rig)
@@ -338,7 +351,7 @@ async def test_stop_abandons_the_poll_in_progress(
             r.stop.set()
 
         stopper = asyncio.ensure_future(stop_soon())
-        await asyncio.wait_for(r.collector.run(r.stop), timeout=1)
+        await asyncio.wait_for(r.until_stopped(), timeout=1)
         await stopper
         assert r.collector.latest is None  # the poll was abandoned, not finished
         await r.collector.close()
@@ -696,7 +709,7 @@ async def test_stop_during_the_wait_between_polls_returns_promptly(rig: Make):
     loop = asyncio.get_running_loop()
     r.collector.subscribe(lambda _s: loop.call_later(0.01, r.stop.set))
     started = time.monotonic()
-    await asyncio.wait_for(r.collector.run(r.stop), timeout=2)
+    await asyncio.wait_for(r.until_stopped(), timeout=2)
 
     assert time.monotonic() - started < 1.0
     assert waits == [30.0]

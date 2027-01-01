@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
-from typing import Any, TextIO
+from collections.abc import Sequence
+from typing import Any
 
 from asusrouter import AsusData, AsusRouter
+from kubed.core import Exit, command
 
 from kubed.asus_otel.collector import Collector, ReadOutcome, Snapshot, error_type
-from kubed.asus_otel.config import Settings
+from kubed.asus_otel.config import SETTINGS, Settings
 from kubed.asus_otel.groups import ALL_GROUPS, GROUPS
 from kubed.asus_otel.metrics import INSTRUMENTS, Instrument, firmware_version, number
 
@@ -78,7 +79,6 @@ def _status(
 
 
 def _report(
-    out: TextIO,
     settings: Settings,
     snapshot: Snapshot,
     outcomes: _Outcomes,
@@ -86,28 +86,24 @@ def _report(
 ) -> None:
     model = snapshot.model or "unknown"
     firmware = firmware_version(snapshot) or "unknown"
-    print(f"login: ok (model {model}, firmware {firmware})", file=out)
+    print(f"login: ok (model {model}, firmware {firmware})")
     enabled = {"router", *settings.categories}
     width = max(map(len, GROUPS))
     for group, categories in GROUPS.items():
         line = f"{group:<{width}}  {_status(categories, outcomes, collector)}"
         if group not in enabled:
             line += " (not in ASUS_OTEL_CATEGORIES)"
-        print(line, file=out)
+        print(line)
         for instrument in INSTRUMENTS:
             if instrument.group == group:
                 summary = _summary(instrument, snapshot)
                 if summary is not None:
-                    print(f"  {summary}", file=out)
+                    print(f"  {summary}")
 
 
-async def check(
-    settings: Settings,
-    out: TextIO,
-    *,
-    router_factory: Callable[..., Any] = AsusRouter,
-) -> int:
-    """Log in, read every group's categories once, print them, log out (RUN-2).
+@command
+async def check(settings: SETTINGS, router: type[AsusRouter]) -> Exit:
+    """Logs in, reads every group once and prints what the router has.
 
     Every group is read, enabled or not, so a new router can be judged before it is
     configured. Exits 0 when the login succeeded, 1 when it did not. No exporter is
@@ -115,7 +111,7 @@ async def check(
     """
     every = settings.model_copy(update={"categories": ALL_GROUPS})
     outcomes = _Outcomes()
-    collector = Collector(every, router_factory=router_factory, observer=outcomes)
+    collector = Collector(every, router_factory=router, observer=outcomes)
     snapshot: Snapshot | None = None
     failure: str | None = None
     try:
@@ -127,7 +123,7 @@ async def check(
     finally:
         await collector.close()
     if failure is not None or snapshot is None:
-        print(f"login failed: {failure}", file=out)
-        return 1
-    _report(out, settings, snapshot, outcomes, collector)
-    return 0
+        print(f"login failed: {failure}")
+        return Exit.FAILED
+    _report(settings, snapshot, outcomes, collector)
+    return Exit.OK

@@ -24,9 +24,9 @@ from opentelemetry.sdk.logs.export import (
 )
 
 from kubed.asus_otel.collector import Collector
-from kubed.asus_otel.config import Settings, load_settings
+from kubed.asus_otel.config import Settings
 from kubed.asus_otel.events import Event, EventDetector, emit
-from tests.conftest import ROUTER_ENV, MakeCollector
+from tests.conftest import ROUTER_ENV, MakeCollector, load_settings
 from tests.fake_router import FakeAsusRouter, Step
 
 ALL_GROUPS = (

@@ -24,9 +24,9 @@ from asusrouter.modules.firmware import Firmware
 from asusrouter.modules.identity import AsusDevice
 from asusrouter.modules.ports import PortType
 
-from kubed.asus_otel.config import load_settings
 from kubed.asus_otel.groups import GROUPS, categories_for
 from scripts.fixtures import FixtureError, Scrubber, from_json, record, to_json
+from tests.conftest import load_settings
 from tests.fake_router import FakeAsusRouter, Step, fixtures, identity
 
 FIXTURES = Path(__file__).parent / "fixtures"
