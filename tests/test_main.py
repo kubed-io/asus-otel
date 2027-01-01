@@ -26,9 +26,10 @@ from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 
 from kubed.asus_otel import __version__, main
 from kubed.asus_otel import telemetry as telemetry_module
+from kubed.asus_otel.check import check
 from kubed.asus_otel.config import Settings, load_settings
 from kubed.asus_otel.groups import GROUPS
-from kubed.asus_otel.main import check, cli, run
+from kubed.asus_otel.main import cli, run
 from kubed.asus_otel.telemetry import Telemetry, start_telemetry
 from tests.conftest import ROUTER_ENV, Recording, RecordingProcessor, points
 from tests.fake_router import FakeAsusRouter, Step, fixtures
