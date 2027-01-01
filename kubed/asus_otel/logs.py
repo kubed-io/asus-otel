@@ -6,7 +6,7 @@ import logging
 import re
 from typing import Any
 
-from kubed.core import KubedError, hold
+from kubed.core import hold
 
 # their request lines can carry a session token
 hold("asusrouter", "aiohttp", "urllib3", at="WARNING")
@@ -32,9 +32,9 @@ def _record(
     """One line, with an exception named by type and its traceback left out.
 
     A traceback's frames and an exception's text can carry what the router sent or a
-    session token (COL-11). Only kubed-core's own errors say what they mean. It is done
-    where a record is made, before kubed-core masks it: a handler gets no exception any
-    more once a secret was found in its text.
+    session token (COL-11). Only the framework's own errors say what they mean. It is
+    done where a record is made, before kubed-core masks it: a handler gets no exception
+    any more once a secret was found in its text.
     """
     if name == HEADER_LOGGER:
         args = tuple(map(_named, args))
@@ -45,8 +45,8 @@ def _record(
         return record
     error = exc_info[1] if exc_info else None
     if error is not None:
-        known = isinstance(error, KubedError)
-        said = f"{said} ({error if known else type(error).__name__})"
+        ours = type(error).__module__.startswith("kubed.")
+        said = f"{said} ({error if ours else type(error).__name__})"
     record.msg, record.args = " ".join(said.splitlines()), None
     return record
 

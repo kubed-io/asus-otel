@@ -23,6 +23,7 @@ from asusrouter import AsusData, AsusRouter
 from asusrouter.error import AsusRouterAccessError, AsusRouterConnectionError
 from asusrouter.modules.endpoint.error import AccessError
 from kubed.core import App, Label, Property
+from kubed.core.serving.left import LeftRunning
 from opentelemetry.sdk.logs.export import InMemoryLogRecordExporter
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 
@@ -263,6 +264,15 @@ def test_log_lines_are_one_line_without_tracebacks(capsys):
     assert "first second" in err
     assert "ValueError" in err
     assert PASSWORD not in err
+
+
+@pytest.mark.usefixtures("router_env")
+def test_an_error_of_the_framework_says_what_it_means(capsys):
+    """It is how a worker that nobody stopped is named, and holds nothing of a router."""
+    assert cli(["schema"]) == 0
+    left = LeftRunning("the worker poll still runs")
+    logging.getLogger("kubed.core").critical("left", exc_info=left)
+    assert "left (the worker poll still runs)\n" in capsys.readouterr().err
 
 
 @pytest.mark.usefixtures("router_env")
