@@ -24,6 +24,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Every setting also has a flag, and a config file can hold them.
+- `LOG_FORMAT=json` writes the log as JSON.
+
+### Changed
+
+- The log goes to stderr, with UTC times; stdout has only what a command prints.
+
 ## [0.4.0] - 2026-12-17
 
 ### Changed

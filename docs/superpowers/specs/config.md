@@ -17,6 +17,10 @@ one section of the app's config, called `asus_otel`. A variable that is blank co
 set. A missing required setting or an invalid value stops the process at start, naming the
 setting and never quoting its value.
 
+Each variable has a flag too, such as `--asus-otel-interval`, which `--help` lists, and
+`CONFIG_FILE` can name a YAML file that has the settings under `asus_otel`. A flag goes before a
+variable, and that before the file.
+
 **CFG-2.** The OpenTelemetry exporters read the SDK's own standard variables
 (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES` and the rest).
 asus-otel defines no second name for any of them.
@@ -66,8 +70,10 @@ listing as connected is still reported connected (COL-15). Default `120`; `0` tu
 `ASUS_OTEL_INTERVAL`.
 
 **CFG-10.** `ASUS_OTEL_HEALTH_PORT` is the health endpoint's port (RUN-4), default
-`8000`. `ASUS_OTEL_LOG_LEVEL` is the process log level, a `logging` level name in any case,
-default `INFO`.
+`8000`, and `ASUS_OTEL_HEALTH_HOST` the address it listens on, default every IPv4 one.
+`ASUS_OTEL_LOG_LEVEL` is the process log level, a `logging` level name in any case, default
+`INFO`. kubed-core's `LOG_FORMAT` and `LOG_LEVELS` work too: `json`, and a level for one
+logger.
 
 ## Profiles
 

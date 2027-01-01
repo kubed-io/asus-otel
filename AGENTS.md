@@ -21,8 +21,11 @@ OTLP/JSON. It ships as the multi-architecture image `kubed/asus-otel`; nothing g
 | --- | --- |
 | `kubed/asus_otel/` | the package; `kubed/` is a namespace with no `__init__.py` |
 | `kubed/asus_otel/__init__.py` | `__version__`, the installed distribution's version |
-| `kubed/asus_otel/main.py` | the `asus-otel` command, `cli()`: `run`, `check`, logging, shutdown and its watchdog |
-| `kubed/asus_otel/config.py` | `Settings` (CFG): the `ASUS_OTEL_*` environment, validated, the password a `SecretStr` |
+| `kubed/asus_otel/main.py` | `cli()`, the command `run`, the worker `poll`, and how the container puts the app together |
+| `kubed/asus_otel/check.py` | the command `check` (RUN-2) |
+| `kubed/asus_otel/config.py` | `Settings` (CFG): the `ASUS_OTEL_*` environment, validated, the password a `SecretStr`; and what the app changes in the framework's settings |
+| `kubed/asus_otel/logs.py` | what a log line may hold (RUN-5) |
+| `kubed/asus_otel/shutdown.py` | `Deadline`: ten seconds from the signal to the exit (RUN-6) |
 | `kubed/asus_otel/groups.py` | the metric groups (MET-1) and the router categories each one reads |
 | `kubed/asus_otel/collector.py` | `Collector` (COL): the one session, the poll loop, snapshots, failures and backoff |
 | `kubed/asus_otel/metrics.py` | the instruments (MET), the helpers events share, and the collector's own instruments |
@@ -49,10 +52,11 @@ OTLP/JSON. It ships as the multi-architecture image `kubed/asus-otel`; nothing g
 - **The collector only reads.** On `AsusRouter`, only `async_connect`, `async_get_identity`,
   `async_get_data` and `async_disconnect` are called: no action, setting, service or reboot.
 - **The runtime dependencies are exactly PKG-6's table**: `asusrouter`, `aiohttp`,
-  `opentelemetry-api`, `opentelemetry-sdk`, `opentelemetry-exporter-otlp-json-http`, `pydantic`
-  and `pydantic-settings`, with `pyroscope-io` in the `profiles` extra. Nothing else is imported at runtime but the standard
-  library, and nothing that only arrives transitively.
-- **Every setting is `ASUS_OTEL_*`.** OpenTelemetry reads only its own `OTEL_*` variables; asus-otel
+  `opentelemetry-api`, `opentelemetry-sdk`, `opentelemetry-exporter-otlp-json-http`, `pydantic`,
+  `kubed-core`, `kubed-http` and `fastapi`, with `pyroscope-io` in the `profiles` extra. Nothing
+  else is imported at runtime but the standard library, and nothing that only arrives transitively.
+- **Every setting of our own is `ASUS_OTEL_*`.** Those that kubed-core and kubed-http bring beside
+  them keep their names, such as `LOG_FORMAT`. OpenTelemetry reads only its own `OTEL_*` variables; asus-otel
   gives none of them a second name.
 - **No test reaches a network.** Tests cut at two seams only: a fake router answering from
   fixtures, and the OpenTelemetry SDK's in-memory reader and exporter. Every behaviour test drives
@@ -89,6 +93,12 @@ The image builds in CI only (`image.yml`); there is no local Docker daemon to bu
 
 ## Learned invariants
 
+- Nothing stops what `run` started but `run` itself, in its `finally`: kubed-core stops and closes
+  nothing. A new worker or client gets its line there.
+- The poll loop is a `Worker` class and not `@worker(every=...)`: that one finishes the round that
+  has begun before it stops, and a round can take longer than RUN-6 allows.
+- A test hands its fakes to the container, `app.container.provide(type[AsusRouter], fake)`, and runs
+  `cli()`.
 - `async_get_data` is always called with `force=True`: without it the library may answer from its
   own cache, and a stale reading must never look live.
 - Only COL-2's four reads are ever called on `AsusRouter`, whatever a feature seems to need.
@@ -129,8 +139,8 @@ The image builds in CI only (`image.yml`); there is no local Docker daemon to bu
 - Providers are built by hand and handed around; there is no global provider and no
   `set_meter_provider`. Both providers have `shutdown_on_exit=False` so only our shutdown runs.
 - The SDK's `opentelemetry.util.re` logger echoes a malformed `OTEL_EXPORTER_OTLP_HEADERS` entry
-  verbatim, often a credential; a logging filter keeps the header's name and redacts the rest.
-  Keep the filter when touching logging setup (RUN-5).
+  verbatim, often a credential; `logs.py` keeps the header's name and redacts the rest.
+  Keep that when touching logging setup (RUN-5).
 - A boolean or info gauge has no unit (`""`), so Prometheus adds no `_ratio` to its name; only a
   true ratio such as `system.cpu.utilization` takes `1`. A unit change renames a series that
   dashboards query, so it is a breaking change (MET-3).
