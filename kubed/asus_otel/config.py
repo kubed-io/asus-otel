@@ -6,6 +6,7 @@ from typing import Annotated, Any
 from kubed.config import NoDecode
 from kubed.core import Config, Field, Label, Logging, Property, config
 from kubed.core.logs.key import Level
+from kubed.http.auth.section import AuthSettings
 from kubed.http.serving.section import HttpSettings
 from pydantic import SecretStr, ValidationInfo, field_validator, model_validator
 
@@ -109,6 +110,13 @@ class HealthServer(HttpSettings):
         0.5, ge=0, env="GRACEFUL_TIMEOUT", arg="--graceful-timeout"
     )
     openapi: bool = Field(False, env="OPENAPI", arg="--openapi")
+
+
+@config("auth")
+class Auth(AuthSettings):
+    """Off, as it is meant: nothing but the two probes is served."""
+
+    enabled: bool | None = Field(False, env="AUTH_ENABLED", arg="--auth-enabled")
 
 
 @config("logging")

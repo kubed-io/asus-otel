@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from kubed.core import public
 from kubed.http import api
 
 from kubed.asus_otel.collector import Collector
@@ -22,13 +21,11 @@ FAILED_POLLS = 3
 
 
 @api.get("/health")
-@public
 async def health(collector: Collector, settings: SETTINGS) -> Any:
     return _answer(collector, collector.idle <= MISSED_INTERVALS * settings.interval)
 
 
 @api.get("/ready")
-@public
 async def ready(collector: Collector) -> Any:
     reading = (
         collector.last_success is not None

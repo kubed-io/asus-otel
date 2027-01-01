@@ -123,7 +123,9 @@ async def run(
 
 def cli(argv: Sequence[str] | None = None) -> int:
     """Run ``argv`` (the process's own when None), and give the exit code."""
-    words = sys.argv[1:] if argv is None else argv
+    words = list(sys.argv[1:] if argv is None else argv)
+    if words == ["-h"]:  # which kubed-core doesn't know
+        words = ["--help"]
     app = App("asus-otel")
     try:
         return app.run(*words or ["run"])

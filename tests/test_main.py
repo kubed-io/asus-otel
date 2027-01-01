@@ -226,6 +226,12 @@ def test_config_error_exits_2_naming_the_variable(
     assert process.routers.made == []
 
 
+@pytest.mark.parametrize("flag", ["-h", "--help"])
+def test_help_names_the_commands(capsys, flag: str):
+    assert cli([flag]) == 0
+    assert re.search(r"^  check .*^  run ", capsys.readouterr().out, re.M | re.S)
+
+
 def test_a_word_that_is_no_command_exits_2(capsys):
     assert cli(["walk"]) == 2
     assert "walk" in capsys.readouterr().err
