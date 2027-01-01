@@ -69,9 +69,10 @@ from asusrouter.modules.ports import PortCapability, PortSpeed, PortType, USBSpe
 from asusrouter.modules.vpnc import AsusVPNC, AsusVPNType
 from asusrouter.modules.wireguard import AsusWireGuardClient, AsusWireGuardServer
 from asusrouter.modules.wlan import Wlan
+from kubed.config import ConfigError
 
 from kubed.asus_otel.collector import ssl_for
-from kubed.asus_otel.config import ConfigError, Settings, load_settings
+from kubed.asus_otel.config import Settings, load_settings
 from kubed.asus_otel.groups import ALL_GROUPS, categories_for
 
 # --- the stored form ---------------------------------------------------------------

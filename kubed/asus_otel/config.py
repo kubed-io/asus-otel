@@ -1,54 +1,54 @@
 """Settings (CFG): everything the process reads from the environment."""
 
 import logging
+import os
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Annotated, Any
 
-from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
-from pydantic_settings import (
-    BaseSettings,
-    NoDecode,
-    PydanticBaseSettingsSource,
-    SettingsConfigDict,
-)
+from kubed.config import Key, NoDecode
+from kubed.core import Config, Field, Label, Property, config
+from pydantic import SecretStr, ValidationInfo, field_validator, model_validator
 
 from kubed.asus_otel.groups import ALL_GROUPS, DEFAULT_GROUPS
 
-PREFIX = "ASUS_OTEL_"
 
-
-class ConfigError(Exception):
-    """A setting is missing or invalid; names variables, never values."""
-
-
-class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix=PREFIX, extra="ignore")
-
-    host: str
-    username: str
-    password: SecretStr | None = None
+# its name is the prefix: `interval` is ASUS_OTEL_INTERVAL
+@config("asus_otel")
+class Settings(Config):
+    host: str = Field("", validate_default=True)
+    username: str = Field("", validate_default=True)
+    # as it is written, and never a reference such as file://
+    password: SecretStr | None = Field(None, references=False)
     password_file: Path | None = None
     use_ssl: bool = True
-    port: int | None = Field(default=None, ge=1, le=65535)
+    port: int | None = Field(None, ge=1, le=65535)
     verify_ssl: bool = True
     ca_file: Path | None = None
     name: str | None = None
 
-    interval: int = Field(default=30, ge=10)
-    timeout: int = Field(default=10, ge=1)
+    interval: int = Field(30, ge=10)
+    timeout: int = Field(10, ge=1)
     categories: Annotated[frozenset[str], NoDecode] = DEFAULT_GROUPS
     client_events: bool = False
-    client_hold: int = Field(default=120, ge=0)
+    client_hold: int = Field(120, ge=0)
 
-    export_interval: int | None = Field(default=None, ge=1)
-    health_port: int = Field(default=8000, ge=1, le=65535)
+    export_interval: int | None = Field(None, ge=1)
+    health_port: int = Field(8000, ge=1, le=65535)
     log_level: str = "INFO"
 
-    profiles: SecretStr | None = None
+    profiles: SecretStr | None = Field(None, references=False)
     profile_cpu: bool = True
     profile_memory: bool = True
-    profile_sample_rate: int = Field(default=20, ge=1, le=1000)
+    profile_sample_rate: int = Field(20, ge=1, le=1000)
+
+    @field_validator("host", "username")
+    @classmethod
+    def _is_given(cls, value: str, info: ValidationInfo) -> str:
+        # the error of a required field that is missing names no variable
+        if not value:
+            raise ValueError(f"ASUS_OTEL_{str(info.field_name).upper()} is required")
+        return value
 
     @field_validator("categories", mode="before")
     @classmethod
@@ -107,42 +107,10 @@ class Settings(BaseSettings):
         return self.password.get_secret_value()
 
 
-class _Isolated(Settings):
-    """Settings from an explicit mapping only; the process environment is not read."""
-
-    @classmethod
-    def settings_customise_sources(
-        cls,
-        settings_cls: type[BaseSettings],
-        init_settings: PydanticBaseSettingsSource,
-        **_sources: PydanticBaseSettingsSource,
-    ) -> tuple[PydanticBaseSettingsSource, ...]:
-        return (init_settings,)
+# what a function that needs the settings asks for
+SETTINGS = Annotated[Property[Settings], Label("asus_otel")]
 
 
-def _describe(error: dict[str, Any]) -> str:
-    loc = error["loc"]
-    if loc:
-        var = f"{PREFIX}{str(loc[0]).upper()}"
-        # only our own validators' messages are passed on; pydantic's can quote input
-        if error["type"] == "value_error":
-            return f"{var}: {str(error['msg']).removeprefix('Value error, ')}"
-        return f"{var}: {error['type']}"
-    return str(error["msg"]).removeprefix("Value error, ")
-
-
-def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
+def load_settings(environ: Mapping[str, str] = os.environ) -> Settings:
     """Load the settings from `environ` (default: the process environment)."""
-    try:
-        if environ is None:
-            return Settings()  # type: ignore[call-arg]
-        values = {
-            k[len(PREFIX) :].lower(): v
-            for k, v in environ.items()
-            if k.startswith(PREFIX)
-        }
-        return _Isolated(**values)  # type: ignore[arg-type]
-    except ValidationError as exc:
-        raise ConfigError(
-            "; ".join(_describe(dict(e)) for e in exc.errors(include_input=False))
-        ) from None
+    return Key("asus_otel", Settings).read(environ=environ).value

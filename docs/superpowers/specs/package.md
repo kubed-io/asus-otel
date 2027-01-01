@@ -42,8 +42,7 @@ description names the dependency and the condition for lifting the hold.
 | `opentelemetry-api` | `>=1.46.1,<2` | The meter and logger interfaces the code uses |
 | `opentelemetry-sdk` | `>=1.46.1,<2` | Meters, the logger provider, resources |
 | `opentelemetry-exporter-otlp-json-http` | `>=0.67b1,<1` | OTLP/JSON over HTTP (CFG-9) |
-| `pydantic` | `>=2.12,<3` | The settings' field types, validators and errors (CFG-1) |
-| `pydantic-settings` | `>=2.16,<3` | The settings and their validation (CFG-1) |
+| `pydantic` | `>=2.12,<3` | The settings' field types and validators (CFG-1) |
 | `kubed-core` | the branch `alpha` | The app, its commands, settings, logging and workers |
 | `kubed-http` | the branch `alpha` | The server of the health endpoint (RUN-4) |
 

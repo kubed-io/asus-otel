@@ -4,8 +4,9 @@ from pathlib import Path
 
 import pytest
 from asusrouter import AsusData
+from kubed.config import ConfigError
 
-from kubed.asus_otel.config import ConfigError, load_settings
+from kubed.asus_otel.config import load_settings
 from kubed.asus_otel.groups import ALL_GROUPS, DEFAULT_GROUPS, GROUPS, categories_for
 
 BASE = {

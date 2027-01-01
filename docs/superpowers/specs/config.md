@@ -13,8 +13,9 @@ settings model in `kubed.asus_otel.config`.
 ## Sources
 
 **CFG-1.** Settings are read from the environment, with the prefix `ASUS_OTEL_`, into
-one pydantic-settings model. There is no config file. A missing required setting or an invalid
-value stops the process at start, naming the setting and never quoting its value.
+one section of the app's config, called `asus_otel`. A variable that is blank counts as not
+set. A missing required setting or an invalid value stops the process at start, naming the
+setting and never quoting its value.
 
 **CFG-2.** The OpenTelemetry exporters read the SDK's own standard variables
 (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES` and the rest).

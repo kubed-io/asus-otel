@@ -50,7 +50,6 @@ def test_runtime_dependencies_match_the_spec():
         "opentelemetry-sdk",
         "opentelemetry-exporter-otlp-json-http",
         "pydantic",
-        "pydantic-settings",
         "kubed-core",
         "kubed-http",
     }

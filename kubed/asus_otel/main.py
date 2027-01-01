@@ -18,10 +18,11 @@ from typing import Any, TextIO
 
 from aiohttp import web
 from asusrouter import AsusData, AsusRouter
+from kubed.config import ConfigError
 
 from kubed.asus_otel import __version__
 from kubed.asus_otel.collector import Collector, ReadOutcome, Snapshot, error_type
-from kubed.asus_otel.config import ConfigError, Settings, load_settings
+from kubed.asus_otel.config import Settings, load_settings
 from kubed.asus_otel.events import EventDetector, emit
 from kubed.asus_otel.groups import ALL_GROUPS, GROUPS
 from kubed.asus_otel.health import make_app

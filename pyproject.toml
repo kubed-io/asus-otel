@@ -44,11 +44,9 @@ dependencies = [
   # OTLP/JSON over HTTP: no protobuf, and urllib3 is already in the tree. It pins
   # the SDK to its own release, so renovate.json moves every opentelemetry-* together.
   "opentelemetry-exporter-otlp-json-http>=0.67b1,<1",
-  # The settings' field types, validators and errors. It is named because the code
-  # imports it.
+  # The settings' field types and validators. kubed-core brings it; it is named
+  # because the code imports it.
   "pydantic>=2.12,<3",
-  # Every ASUS_OTEL_* setting and its validation.
-  "pydantic-settings>=2.16,<3",
   # The app, its commands, settings, logging and workers. From git for now: see
   # [tool.uv.sources].
   "kubed-core",
