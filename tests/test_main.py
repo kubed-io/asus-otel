@@ -447,6 +447,7 @@ def test_a_health_port_that_is_taken_exits_1(capsys, process: Process):
         taken.bind(("0.0.0.0", process.port))
         taken.listen()
         assert process.run(until=lambda: time.sleep(0.2)) == 1
+    assert f"can't listen on 0.0.0.0:{process.port}" in capsys.readouterr().err
     assert process.routers.made == []
     assert process.order == ["log flush", "log shutdown", "meter shutdown"]
 

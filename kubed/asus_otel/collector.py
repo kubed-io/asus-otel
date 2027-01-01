@@ -334,6 +334,7 @@ class Collector:
         self._last: dict[AsusData, Any] = {}
         self._subscribers: list[Callable[[Snapshot], None]] = []
         self._client_hold = ClientHold(settings.client_hold)
+        self._created = clock()
         self._last_poll_started: float | None = None
         self._last_success: datetime | None = None
         self._consecutive_failures = 0
@@ -353,6 +354,12 @@ class Collector:
     def last_poll_started(self) -> float | None:
         """When the last poll started, on the collector's clock (monotonic)."""
         return self._last_poll_started
+
+    @property
+    def idle(self) -> float:
+        """Seconds since the last poll started, or since this was made."""
+        since = self._last_poll_started
+        return self._clock() - (self._created if since is None else since)
 
     @property
     def last_success(self) -> datetime | None:

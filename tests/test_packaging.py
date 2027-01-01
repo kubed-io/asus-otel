@@ -52,6 +52,7 @@ def test_runtime_dependencies_match_the_spec():
         "pydantic",
         "kubed-core",
         "kubed-http",
+        "fastapi",
     }
 
 

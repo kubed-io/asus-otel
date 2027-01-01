@@ -6,7 +6,7 @@ import pytest
 from asusrouter import AsusData
 from kubed.config import ConfigError, Key
 
-from kubed.asus_otel.config import Logs
+from kubed.asus_otel.config import HealthServer, Logs
 from kubed.asus_otel.groups import ALL_GROUPS, DEFAULT_GROUPS, GROUPS, categories_for
 from tests.conftest import load_settings
 
@@ -28,7 +28,6 @@ def test_minimal_environment_loads():
     assert s.use_ssl is True
     assert s.verify_ssl is True
     assert s.categories == DEFAULT_GROUPS
-    assert s.health_port == 8000
     assert s.router_name == s.host == "router.example.com"
     assert s.password_value() == "hunter2"
 
@@ -114,6 +113,21 @@ def test_log_level_is_a_logging_level_name():
     with pytest.raises(ConfigError, match="ASUS_OTEL_LOG_LEVEL") as err:
         level(ASUS_OTEL_LOG_LEVEL="chatty")
     assert "chatty" not in str(err.value)
+
+
+def test_health_port_is_a_port():
+    """CFG-10; RUN-4: every address, since the kubelet probes the pod's own."""
+
+    def server(**env: str) -> HealthServer:
+        return Key("server", HealthServer).read(environ=env).value
+
+    assert (server().host, server().port) == ("0.0.0.0", 8000)
+    # names that a pod can have for something else
+    assert server(HOST="192.0.2.1", PORT="1").port == 8000
+    assert server(HOST="192.0.2.1", PORT="1").host == "0.0.0.0"
+    assert server(ASUS_OTEL_HEALTH_PORT="9000").port == 9000
+    with pytest.raises(ConfigError, match="ASUS_OTEL_HEALTH_PORT"):
+        server(ASUS_OTEL_HEALTH_PORT="0")
 
 
 def test_client_hold_defaults_to_two_minutes_and_zero_turns_it_off():

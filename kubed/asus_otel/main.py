@@ -5,27 +5,29 @@ from __future__ import annotations
 import asyncio
 import logging
 import sys
-import time
 from collections.abc import Sequence
 from typing import Annotated
 
-from aiohttp import web
 from asusrouter import AsusRouter
 from kubed.core import (
     App,
+    Command,
     KubedError,
     Label,
+    Server,
+    SetupError,
+    Unavailable,
     Worker,
     Workers,
     command,
     provide,
+    remove,
 )
 
-from kubed.asus_otel import __version__, check, logs  # noqa: F401 - what they register
+from kubed.asus_otel import __version__, check, health, logs  # noqa: F401 - they register
 from kubed.asus_otel.collector import Collector, error_type
 from kubed.asus_otel.config import SETTINGS
 from kubed.asus_otel.events import EventDetector, emit
-from kubed.asus_otel.health import make_app
 from kubed.asus_otel.metrics import PollInstruments, register_observables
 from kubed.asus_otel.shutdown import Deadline
 from kubed.asus_otel.telemetry import Telemetry, start_telemetry
@@ -36,9 +38,13 @@ log = logging.getLogger(__name__)
 SCOPE = "kubed.asus_otel"
 # RUN-6: what each step of a shutdown gets of its ten seconds, and what stays for the
 # interpreter's own exit; telemetry gets the rest
-HEALTH_STOP_SECONDS = 0.5
 DISCONNECT_SECONDS = 2.0
 EXIT_SECONDS = 0.5
+
+
+# of the server alone, which would serve and poll nothing
+for name in ("start", "stop", "serve"):
+    remove(Command, name)
 
 
 @provide
@@ -88,22 +94,23 @@ class Poll(Worker):
 
 @command
 async def run(
-    settings: SETTINGS,
+    server: Server,
     workers: Workers,
     collector: Collector,
     telemetry: Telemetry,
     deadline: Deadline,
 ) -> None:
     """Polls the router and exports what it reads. It is what runs without a command."""
-    app = make_app(collector, settings.interval, time.monotonic)
-    runner = web.AppRunner(app, access_log=None, shutdown_timeout=HEALTH_STOP_SECONDS)
     try:
-        await runner.setup()
-        await web.TCPSite(runner, "0.0.0.0", settings.health_port).start()
+        try:
+            await server.start()
+        except SetupError as error:
+            # a port that is taken is no wrong setting: it exits 1, as it always did
+            raise Unavailable(str(error)) from error
         await workers.run()
     finally:
         deadline.begin()
-        await runner.cleanup()
+        await server.stop()
         try:
             async with asyncio.timeout(DISCONNECT_SECONDS):
                 await collector.close()

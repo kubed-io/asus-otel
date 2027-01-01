@@ -33,8 +33,8 @@ maintainers = [{ name = "kubed-io" }]
 dependencies = [
   # The router's web API, the one its phone app uses.
   "asusrouter>=1.21.4,<2",
-  # The session handed to AsusRouter, and the health endpoint. asusrouter brings
-  # it; it is named because the code imports it.
+  # The session handed to AsusRouter. asusrouter brings it; it is named because the
+  # code imports it.
   "aiohttp>=3.14,<4",
   # The meter and logger interfaces the instruments and events are written against.
   # The SDK brings it; it is named because the code imports it.
@@ -52,6 +52,9 @@ dependencies = [
   "kubed-core",
   # The server of the health endpoint.
   "kubed-http",
+  # The answers of the health endpoint. kubed-http brings it; it is named because the
+  # code imports it.
+  "fastapi>=0.169,<1",
 ]
 
 [project.optional-dependencies]

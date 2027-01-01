@@ -6,6 +6,7 @@ from typing import Annotated, Any
 from kubed.config import NoDecode
 from kubed.core import Config, Field, Label, Logging, Property, config
 from kubed.core.logs.key import Level
+from kubed.http.serving.section import HttpSettings
 from pydantic import SecretStr, ValidationInfo, field_validator, model_validator
 
 from kubed.asus_otel.groups import ALL_GROUPS, DEFAULT_GROUPS
@@ -32,7 +33,6 @@ class Settings(Config):
     client_hold: int = Field(120, ge=0)
 
     export_interval: int | None = Field(None, ge=1)
-    health_port: int = Field(8000, ge=1, le=65535)
 
     profiles: SecretStr | None = Field(None, references=False)
     profile_cpu: bool = True
@@ -96,6 +96,19 @@ class Settings(Config):
 
 # what a function that needs the settings asks for
 SETTINGS = Annotated[Property[Settings], Label("asus_otel")]
+
+
+@config("server")
+class HealthServer(HttpSettings):
+    """RUN-4: what answers the probes."""
+
+    # every address: the kubelet probes the pod's own
+    host: str = Field("0.0.0.0", env="ASUS_OTEL_HEALTH_HOST", arg="--host")
+    port: int = Field(8000, ge=1, le=65535, env="ASUS_OTEL_HEALTH_PORT", arg="--port")
+    graceful_timeout: float = Field(
+        0.5, ge=0, env="GRACEFUL_TIMEOUT", arg="--graceful-timeout"
+    )
+    openapi: bool = Field(False, env="OPENAPI", arg="--openapi")
 
 
 @config("logging")
