@@ -44,6 +44,8 @@ description names the dependency and the condition for lifting the hold.
 | `opentelemetry-exporter-otlp-json-http` | `>=0.67b1,<1` | OTLP/JSON over HTTP (CFG-9) |
 | `pydantic` | `>=2.12,<3` | The settings' field types, validators and errors (CFG-1) |
 | `pydantic-settings` | `>=2.16,<3` | The settings and their validation (CFG-1) |
+| `kubed-core` | the branch `alpha` | The app, its commands, settings, logging and workers |
+| `kubed-http` | the branch `alpha` | The server of the health endpoint (RUN-4) |
 
 Each floor is the version the code is written and tested against, and each ceiling is the next
 major. `aiohttp`, `opentelemetry-api` and `pydantic` arrive with another row too; each is named
