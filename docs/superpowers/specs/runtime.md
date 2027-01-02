@@ -57,10 +57,9 @@ A second signal ends the process at once, with 128 and the signal's number.
 ## The image
 
 **RUN-7.** The `Dockerfile` has hotline's two stages: a `builder` on
-`python:${PY_VERSION}` that installs the dependencies from a list `scripts/requirements.py`
-generates out of `pyproject.toml`, with the `profiles` extra, before copying the source, then
-installs the package with `.git`
-present for setuptools_scm and uninstalls pip; and a `runner` on `python:${PY_VERSION}-slim` that
+`python:${PY_VERSION}` that installs the dependencies out of `pyproject.toml` with uv, with the
+`profiles` extra, before copying the source, then installs the package with `.git`
+present for setuptools_scm and uninstalls uv and pip; and a `runner` on `python:${PY_VERSION}-slim` that
 receives only `/opt/venv`.
 
 **RUN-8.** The runner stage fails the build unless

@@ -73,7 +73,10 @@ jobs:
         cache-dependency-path: pyproject.toml
 
     - name: Install Build Dependencies
-      run: pip install ".[build]"
+      # uv, as pip doesn't read [tool.uv.sources], which says where kubed-core is
+      run: |
+        pip install uv
+        uv pip install --system ".[build]"
 
     # Resolve the version BEFORE building, so a wrong one is caught here rather
     # than discovered as a confusingly-named file three steps later.
@@ -109,7 +112,8 @@ jobs:
         VERSION: ${{ steps.version.outputs.version }}
       run: |
         python -m venv /tmp/verify
-        /tmp/verify/bin/pip install --quiet "$(echo dist/*.whl)"
+        # a wheel doesn't say where kubed-core is, and pyproject.toml does
+        uv pip install --quiet --python /tmp/verify -r pyproject.toml "$(echo dist/*.whl)"
         /tmp/verify/bin/python - <<'EOF'
         import os
         import kubed

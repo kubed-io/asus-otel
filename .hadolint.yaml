@@ -6,10 +6,9 @@ ignored:
 
 # DL3013 — "pin versions in pip install".
 #
-# The pins live in pyproject.toml, and `builder` installs from a requirement
-# list generated out of it by scripts/requirements.py. The one unpinned install
-# is `--upgrade pip`, which is uninstalled before /opt/venv is copied into the
-# runner stage.
+# The pins live in pyproject.toml, which `builder` installs from. The one unpinned
+# install is uv, which is uninstalled before /opt/venv is copied into the runner
+# stage.
 - DL3013
 
 failure-threshold: warning

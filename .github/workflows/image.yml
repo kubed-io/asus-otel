@@ -24,9 +24,6 @@ on:
     - pyproject.toml
     - .github/workflows/image.yml
     - kubed/**
-    # Not in the wheel, but the Dockerfile COPYs it: requirements.py decides which
-    # dependencies the venv gets.
-    - scripts/**
   workflow_dispatch:
     inputs:
       push:

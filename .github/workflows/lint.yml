@@ -79,7 +79,10 @@ jobs:
     # ruff and pytest never reach a deployment, and an advisory against a test-only
     # tool that stops a release is noise, not security.
     - name: Install Runtime Dependencies
-      run: pip install --editable '.[profiles]'
+      # uv, as pip doesn't read [tool.uv.sources], which says where kubed-core is
+      run: |
+        pip install uv
+        uv pip install --system --editable '.[profiles]'
 
     # --exclude-editable drops kubed-asus-otel itself: pip-audit would look up this
     # checkout's dev version on PyPI and fail to resolve it, which reads like a

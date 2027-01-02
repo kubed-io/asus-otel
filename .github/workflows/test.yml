@@ -71,7 +71,10 @@ jobs:
 
     # The profiles extra too, as the image installs it, so a test of profiles runs here.
     - name: Install
-      run: pip install '.[test,profiles]'
+      # uv, as pip doesn't read [tool.uv.sources], which says where kubed-core is
+      run: |
+        pip install uv
+        uv pip install --system '.[test,profiles]'
 
     # --junit-xml feeds `Test results`, which turns a failing assertion into a named
     # test rather than a wall of pytest output.

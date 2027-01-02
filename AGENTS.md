@@ -35,7 +35,6 @@ OTLP/JSON. It ships as the multi-architecture image `kubed/asus-otel`; nothing g
 | `tests/` | pytest, with no network; one module per area (`test_collector_*`, `test_metrics_*`, `test_events`, `test_config`, `test_main`, `test_health`, `test_telemetry`) |
 | `tests/test_packaging.py`, `tests/test_spec.py` | the namespace and dependency rules (PKG, REPO-16); the spec's ids are unique and every cited id exists |
 | `tests/fake_router.py`, `tests/fixtures/` | the router seam: a fake `AsusRouter` answering from scrubbed, synthetic fixtures |
-| `scripts/requirements.py` | prints pyproject.toml's requirement list for the image's dependency layer |
 | `scripts/fixtures.py` | records scrubbed fixtures from a router (`record <dir>`), and the JSON form they are stored in |
 | `docs/superpowers/specs/` | the spec, one file per area |
 | `docs/superpowers/plans/` | the dated designs and plans, each with a History header |
