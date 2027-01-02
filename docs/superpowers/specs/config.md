@@ -70,8 +70,7 @@ listing as connected is still reported connected (COL-15). Default `120`; `0` tu
 `ASUS_OTEL_INTERVAL`.
 
 **CFG-10.** `ASUS_OTEL_HEALTH_PORT` is the health endpoint's port (RUN-4), default
-`8000`, and `ASUS_OTEL_HEALTH_HOST` the address it listens on, default every IPv4 one.
-`ASUS_OTEL_LOG_LEVEL` is the process log level, a `logging` level name in any case, default
+`8000`. `ASUS_OTEL_LOG_LEVEL` is the process log level, a `logging` level name in any case, default
 `INFO`. kubed-core's `LOG_FORMAT` and `LOG_LEVELS` work too: `json`, and a level for one
 logger.
 

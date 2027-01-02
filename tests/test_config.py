@@ -1,7 +1,6 @@
 """Settings: CFG-1 to CFG-12, and the metric groups (MET-1)."""
 
 from pathlib import Path
-from typing import Any
 
 import pytest
 from asusrouter import AsusData
@@ -116,18 +115,12 @@ def test_log_level_is_a_logging_level_name():
 
 
 def test_health_port_is_a_port():
-    """CFG-10; RUN-4: every address, since the kubelet probes the pod's own."""
-
-    def server(**env: str) -> Any:
-        return configured(env, "server")
-
-    assert (server().host, server().port) == ("0.0.0.0", 8000)
-    # names that a pod can have for something else
-    assert server(HOST="192.0.2.1", PORT="1").port == 8000
-    assert server(HOST="192.0.2.1", PORT="1").host == "0.0.0.0"
-    assert server(ASUS_OTEL_HEALTH_PORT="9000").port == 9000
+    """CFG-10."""
+    # a name that a pod can have for something else
+    assert load_settings({**BASE, "PORT": "1"}).health_port == 8000
+    assert load_settings(env(HEALTH_PORT="9000")).health_port == 9000
     with pytest.raises(Misconfigured, match="ASUS_OTEL_HEALTH_PORT"):
-        server(ASUS_OTEL_HEALTH_PORT="0")
+        load_settings(env(HEALTH_PORT="0"))
 
 
 def test_client_hold_defaults_to_two_minutes_and_zero_turns_it_off():

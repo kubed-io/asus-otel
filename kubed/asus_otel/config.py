@@ -45,6 +45,7 @@ class Settings:
     client_hold: int = setting(default=120, ge=0)
 
     export_interval: int | None = setting(default=None, ge=1)
+    health_port: int = setting(default=8000, ge=1, le=65535)
 
     profiles: SecretStr | None = setting(default=None, references=False)
     profile_cpu: bool = setting(default=True)
@@ -73,12 +74,5 @@ class Settings:
         return self.password.get_secret_value()
 
 
-# RUN-4: what answers the probes. Every address: the kubelet probes the pod's own
-setting("server.host", default="0.0.0.0", env="ASUS_OTEL_HEALTH_HOST")
-setting("server.port", ge=1, le=65535, env="ASUS_OTEL_HEALTH_PORT")
-setting("server.graceful_timeout", default=0.5)
-setting("server.openapi", default=False)
-# off, as it is meant: nothing but the two probes is served
-setting("auth.enabled", default=False)
 # RUN-5, CFG-10
 setting("logging.level", read=level, env="ASUS_OTEL_LOG_LEVEL")

@@ -22,17 +22,15 @@ import pytest
 from asusrouter import AsusData, AsusRouter
 from asusrouter.error import AsusRouterAccessError, AsusRouterConnectionError
 from asusrouter.modules.endpoint.error import AccessError
-from kubed.core import App, Label, Setting
-from kubed.core.serving.left import LeftRunning
+from kubed.core import App, Label, Setting, Unavailable
 from opentelemetry.sdk.logs.export import InMemoryLogRecordExporter
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 
-from kubed.asus_otel import __version__, main
+from kubed.asus_otel import __version__, main, shutdown
 from kubed.asus_otel import telemetry as telemetry_module
 from kubed.asus_otel.collector import Collector
 from kubed.asus_otel.groups import GROUPS
 from kubed.asus_otel.main import cli
-from kubed.asus_otel.shutdown import Deadline
 from kubed.asus_otel.telemetry import Telemetry, start_telemetry
 from tests.conftest import (
     ROUTER_ENV,
@@ -109,14 +107,12 @@ class Process:
         self.events = InMemoryLogRecordExporter()
         self.order: list[str] = []
         self.reader: InMemoryMetricReader = Recording(self.order)
-        self.deadline = Deadline()
         self.stopping_took = 0.0
 
     def run(self, *argv: str, until: Callable[[], Any] | None = None) -> int:
         """cli() with a SIGTERM once `until` has returned, which runs in a thread."""
         give = self.app.container.provide
         give(type[AsusRouter], self.routers)
-        give(Deadline, self.deadline)
         give(
             Telemetry,
             start_telemetry(
@@ -135,19 +131,16 @@ class Process:
                 signalled = time.monotonic()
                 os.kill(os.getpid(), signal.SIGTERM)
 
-        try:
-            with ThreadPoolExecutor(1) as pool:
-                told = pool.submit(then_stop)
-                code = cli(argv)
-                self.stopping_took = time.monotonic() - signalled
-                told.result()
-        finally:
-            self.deadline.cancel()
+        with ThreadPoolExecutor(1) as pool:
+            told = pool.submit(then_stop)
+            code = cli(argv)
+            self.stopping_took = time.monotonic() - signalled
+            told.result()
         return code
 
     def poll_every(self, seconds: float) -> None:
         """A shorter interval than the settings allow."""
-        quick = load_settings(ROUTER_ENV)
+        quick = load_settings({**ROUTER_ENV, "ASUS_OTEL_HEALTH_PORT": str(self.port)})
         quick.interval = seconds
         self.app.container.provide(Annotated[Setting, Label("asus_otel")], quick)
 
@@ -196,6 +189,8 @@ def router_env(monkeypatch: pytest.MonkeyPatch) -> int:
 def process(monkeypatch: pytest.MonkeyPatch, router_env: int) -> Process:
     made = Process(router_env)
     monkeypatch.setattr(main, "App", lambda _name: made.app)
+    # the deadline's timer outlives a run that is a test and no process
+    monkeypatch.setattr(shutdown, "_exit", lambda: None)
     return made
 
 
@@ -267,11 +262,12 @@ def test_log_lines_are_one_line_without_tracebacks(capsys):
 
 @pytest.mark.usefixtures("router_env")
 def test_an_error_of_the_framework_says_what_it_means(capsys):
-    """It is how a worker that nobody stopped is named, and holds nothing of a router."""
+    """It holds nothing of a router."""
     assert cli(["schema"]) == 0
-    left = LeftRunning("the worker poll still runs")
-    logging.getLogger("kubed.core").critical("left", exc_info=left)
-    assert "left (the worker poll still runs)\n" in capsys.readouterr().err
+    capsys.readouterr()
+    down = Unavailable("it doesn't answer")
+    logging.getLogger("kubed.core").error("ended", exc_info=down)
+    assert capsys.readouterr().err.endswith("ended (it doesn't answer)\n")
 
 
 @pytest.mark.usefixtures("router_env")
@@ -409,7 +405,7 @@ def test_a_router_down_at_start_is_live_but_not_ready_until_it_answers(
 
 
 def test_sigterm_disconnects_flushes_and_exits_zero_within_ten_seconds(
-    process: Process,
+    capsys, process: Process
 ):
     """RUN-6: the read in progress is abandoned, not waited for (TIMEOUT is 10 s)."""
     process.routers = Routers([Step("async_get_data", delay=60)])
@@ -417,13 +413,16 @@ def test_sigterm_disconnects_flushes_and_exits_zero_within_ten_seconds(
     assert process.stopping_took < 5
     assert process.routers.count("async_disconnect") == 1
     assert process.order == ["log flush", "log shutdown", "meter shutdown"]
+    err = capsys.readouterr().err
+    assert f"polling every 30 s, health on port {process.port}\n" in err
+    assert "stopping on SIGTERM\n" in err
 
 
 def test_a_logout_that_hangs_is_given_up_within_the_budget(process: Process):
     """COL-12 gets a bounded slice of RUN-6's ten seconds, and telemetry still flushes."""
     process.routers = Routers([Step("async_disconnect", delay=60)])
     assert process.run() == 0
-    assert process.stopping_took < main.DISCONNECT_SECONDS + 1
+    assert process.stopping_took < shutdown.DISCONNECT_SECONDS + 1
     assert process.routers.count("async_disconnect") == 1
     assert process.order == ["log flush", "log shutdown", "meter shutdown"]
 

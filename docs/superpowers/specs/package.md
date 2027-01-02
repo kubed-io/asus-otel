@@ -38,19 +38,16 @@ description names the dependency and the condition for lifting the hold.
 | Dependency | Range | For |
 |---|---|---|
 | `asusrouter` | `>=1.21.4,<2` | Reading the router's web API (COL-1) |
-| `aiohttp` | `>=3.14,<4` | The router's session (COL-13, COL-14) |
+| `aiohttp` | `>=3.14,<4` | The router's session (COL-13, COL-14) and the health endpoint (RUN-4) |
 | `opentelemetry-api` | `>=1.46.1,<2` | The meter and logger interfaces the code uses |
 | `opentelemetry-sdk` | `>=1.46.1,<2` | Meters, the logger provider, resources |
 | `opentelemetry-exporter-otlp-json-http` | `>=0.67b1,<1` | OTLP/JSON over HTTP (CFG-9) |
-| `pydantic` | `>=2.12,<3` | The settings' field types and validators (CFG-1) |
-| `kubed-core` | the branch `alpha` | The app, its commands, settings, logging and workers |
-| `kubed-http` | the branch `alpha` | The server of the health endpoint (RUN-4) |
-| `fastapi` | `>=0.169,<1` | The answers of the health endpoint (RUN-4) |
+| `kubed-core` | the branch `alpha` | The app, its commands, settings (CFG-1) and logging |
 
 Each floor is the version the code is written and tested against, and each ceiling is the next
-major. `kubed-core` and `kubed-http` come from git until they are published, by
-`[tool.uv.sources]`, which only uv reads. `aiohttp`, `opentelemetry-api`, `pydantic` and `fastapi` arrive with another row too; each is named
-because the code imports it. No other runtime dependency is added without a row here, and none is
+major. `kubed-core` comes from git until it is published, by `[tool.uv.sources]`, which only uv
+reads. `aiohttp` and `opentelemetry-api` arrive with another row too; each is named because the
+code imports it. No other runtime dependency is added without a row here, and none is
 imported that arrives only transitively.
 
 **PKG-12.** OpenTelemetry is configured by hand with the SDK's own classes: no

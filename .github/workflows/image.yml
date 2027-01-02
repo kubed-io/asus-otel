@@ -118,7 +118,7 @@ jobs:
       with:
         # a release of any of these reinstalls the dependency layer, so a release
         # inside pyproject.toml's ranges reaches the image without a commit of ours
-        fresh: asusrouter aiohttp opentelemetry-sdk opentelemetry-exporter-otlp-json-http pydantic pyroscope-io
+        fresh: asusrouter aiohttp opentelemetry-sdk opentelemetry-exporter-otlp-json-http pyroscope-io
         push: ${{ env.PUSH }}
         # Short-circuit before fromJson when not pushing (secrets step skipped →
         # empty output), so the expression never parses an empty string.

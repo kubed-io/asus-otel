@@ -33,8 +33,8 @@ maintainers = [{ name = "kubed-io" }]
 dependencies = [
   # The router's web API, the one its phone app uses.
   "asusrouter>=1.21.4,<2",
-  # The session handed to AsusRouter. asusrouter brings it; it is named because the
-  # code imports it.
+  # The session handed to AsusRouter, and the health endpoint. asusrouter brings it; it
+  # is named because the code imports it.
   "aiohttp>=3.14,<4",
   # The meter and logger interfaces the instruments and events are written against.
   # The SDK brings it; it is named because the code imports it.
@@ -44,17 +44,9 @@ dependencies = [
   # OTLP/JSON over HTTP: no protobuf, and urllib3 is already in the tree. It pins
   # the SDK to its own release, so renovate.json moves every opentelemetry-* together.
   "opentelemetry-exporter-otlp-json-http>=0.67b1,<1",
-  # The settings' field types and validators. kubed-core brings it; it is named
-  # because the code imports it.
-  "pydantic>=2.12,<3",
-  # The app, its commands, settings, logging and workers. From git for now: see
+  # The app, its commands, settings and logging. From git for now: see
   # [tool.uv.sources].
   "kubed-core",
-  # The server of the health endpoint.
-  "kubed-http",
-  # The answers of the health endpoint. kubed-http brings it; it is named because the
-  # code imports it.
-  "fastapi>=0.169,<1",
 ]
 
 [project.optional-dependencies]
@@ -77,10 +69,9 @@ test = [
   "pyyaml>=6.0",
 ]
 
-# Neither is on PyPI yet, and what they need comes along. Only uv reads this.
+# It is not on PyPI yet, and what it needs comes along. Only uv reads this.
 [tool.uv.sources]
 kubed-core = { git = "https://github.com/kubed-io/kumiki", branch = "alpha", subdirectory = "modules/core" }
-kubed-http = { git = "https://github.com/kubed-io/kumiki", branch = "alpha", subdirectory = "modules/http" }
 
 [build-system]
 requires = ["setuptools>=77.0.3", "setuptools_scm[toml]>=6.2"]

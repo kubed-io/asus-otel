@@ -2,8 +2,7 @@
 
 The process and the image it ships in: the CLI's commands, the health endpoints, logging, and
 shutdown. This area covers `kubed.asus_otel.main`, `check`, `health`, `logs` and `shutdown`, and
-the `Dockerfile`. The app, its commands, its logging and its server are [kubed-core][kumiki]'s and
-kubed-http's.
+the `Dockerfile`. The app, its commands and its logging are [kubed-core][kumiki]'s.
 
 ## Use cases
 
@@ -34,8 +33,7 @@ and 503 while three consecutive polls have failed. Before the first poll has sta
 counts the three intervals from the process's start. `/health` never asks whether polls succeed:
 during a login backoff (COL-10) polls keep starting without logging in, and a restart would only
 begin the backoff again. Both answer with a short JSON body naming the time of the last successful
-poll, and never anything from the router's data. Neither asks who is asking. `GET /started` is
-kubed-http's own: 200 once the poll loop runs.
+poll, and never anything from the router's data. Neither asks who is asking.
 
 ## Logging
 
@@ -52,7 +50,7 @@ wait for it, disconnects from the router (COL-12), flushes the metric reader and
 once, and exits 0, within ten seconds of the signal. The logout gets at most two seconds of the ten;
 the logger provider is flushed before the metric reader, and each takes what is left. A step that
 overruns is left behind, so a collector that never answers costs the flush, never the exit. The
-deadline holds past `run` too: a watchdog armed at the signal ends the process with 0 at the
+deadline holds past `run` too: a timer that starts with the shutdown ends the process with 0 at the
 deadline if the interpreter's own teardown, such as a name lookup still running, outlasts it.
 A second signal ends the process at once, with 128 and the signal's number.
 

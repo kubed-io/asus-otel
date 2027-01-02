@@ -6,45 +6,23 @@ import asyncio
 import logging
 import sys
 from collections.abc import Sequence
-from typing import Annotated
 
 from asusrouter import AsusRouter
-from kubed.core import (
-    App,
-    Command,
-    KubedError,
-    Label,
-    Server,
-    SetupError,
-    Unavailable,
-    Worker,
-    Workers,
-    command,
-    provide,
-    remove,
-)
+from kubed.core import App, KubedError, Run, command, provide
 
-from kubed.asus_otel import __version__, check, health, logs  # noqa: F401 - they register
+from kubed.asus_otel import __version__, check, logs  # noqa: F401 - they register
 from kubed.asus_otel.collector import Collector, error_type
 from kubed.asus_otel.config import Settings
 from kubed.asus_otel.events import EventDetector, emit
+from kubed.asus_otel.health import Probes
 from kubed.asus_otel.metrics import PollInstruments, register_observables
-from kubed.asus_otel.shutdown import Deadline
+from kubed.asus_otel.shutdown import shut_down
 from kubed.asus_otel.telemetry import Telemetry, start_telemetry
 
 log = logging.getLogger(__name__)
 
 # the instrumentation scope of every metric and event
 SCOPE = "kubed.asus_otel"
-# RUN-6: what each step of a shutdown gets of its ten seconds, and what stays for the
-# interpreter's own exit; telemetry gets the rest
-DISCONNECT_SECONDS = 2.0
-EXIT_SECONDS = 0.5
-
-
-# of the server alone, which would serve and poll nothing
-for name in ("start", "stop", "serve"):
-    remove(Command, name)
 
 
 @provide
@@ -79,46 +57,33 @@ def collector(
     return collector
 
 
-@provide(symbol=Annotated[Worker, Label("poll")])
-class Poll(Worker):
-    """The poll loop. Told to stop, it abandons the poll in progress (RUN-6), and an
-    error that nobody foresaw ends it, and the app. `@worker(every=...)` does neither.
-    """
-
-    def __init__(self, collector: Collector) -> None:
-        self.collector = collector
-
-    async def work(self) -> None:
-        await self.collector.run()
-
-
 @command
 async def run(
-    server: Server,
-    workers: Workers,
+    settings: Settings,
     collector: Collector,
+    probes: Probes,
     telemetry: Telemetry,
-    deadline: Deadline,
+    this: Run,
 ) -> None:
     """Polls the router and exports what it reads. It is what runs without a command."""
     try:
-        try:
-            await server.start()
-        except SetupError as error:
-            # a port that is taken is no wrong setting: it exits 1, as it always did
-            raise Unavailable(str(error)) from error
-        await workers.run()
+        await probes.start()
+        log.info(
+            "asus-otel %s: polling every %d s, health on port %d",
+            __version__,
+            settings.interval,
+            settings.health_port,
+        )
+        await collector.run()
+    except asyncio.CancelledError:
+        if not this.heard():
+            raise
+        log.info("stopping %s", this.reason)
     finally:
-        deadline.begin()
-        await server.stop()
-        try:
-            async with asyncio.timeout(DISCONNECT_SECONDS):
-                await collector.close()
-        except TimeoutError:
-            # the router drops the session at its own timeout
-            log.warning("logout did not finish in time")
-        telemetry.shutdown(deadline.left() - EXIT_SECONDS)
-        log.info("stopped in %.1f s", deadline.spent())
+        # after an error the first signal is still to come, and would cut this off
+        this.stop()
+        await this.over()
+        await shut_down(probes, collector, telemetry)
 
 
 def cli(argv: Sequence[str] | None = None) -> int:
