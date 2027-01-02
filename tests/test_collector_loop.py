@@ -9,7 +9,7 @@ import itertools
 import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import pytest
@@ -529,7 +529,7 @@ async def test_a_non_200_data_read_fails_only_its_category(rig: Make):
     assert gaps(r.starts) == [30.0]
 
 
-QUICK = SETTINGS.model_copy(update={"timeout": 0.05})
+QUICK = replace(SETTINGS, timeout=0.05)
 HANG = 5.0  # a hang the bound misses lasts this long
 
 

@@ -12,7 +12,7 @@ from typing import Any
 from kubed.http import api
 
 from kubed.asus_otel.collector import Collector
-from kubed.asus_otel.config import SETTINGS
+from kubed.asus_otel.config import Settings
 
 # RUN-4: the loop is alive while a poll started within this many intervals
 MISSED_INTERVALS = 3
@@ -21,7 +21,7 @@ FAILED_POLLS = 3
 
 
 @api.get("/health")
-async def health(collector: Collector, settings: SETTINGS) -> Any:
+async def health(collector: Collector, settings: Settings) -> Any:
     return _answer(collector, collector.idle <= MISSED_INTERVALS * settings.interval)
 
 

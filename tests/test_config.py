@@ -1,14 +1,14 @@
 """Settings: CFG-1 to CFG-12, and the metric groups (MET-1)."""
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 from asusrouter import AsusData
-from kubed.config import ConfigError, Key
+from kubed.core.errors import Misconfigured
 
-from kubed.asus_otel.config import HealthServer, Logs
 from kubed.asus_otel.groups import ALL_GROUPS, DEFAULT_GROUPS, GROUPS, categories_for
-from tests.conftest import load_settings
+from tests.conftest import configured, load_settings
 
 BASE = {
     "ASUS_OTEL_HOST": "router.example.com",
@@ -40,10 +40,10 @@ def test_password_and_file_are_exclusive(tmp_path: Path):
     f = tmp_path / "pw"
     f.write_text("x")
     both = {**BASE, "ASUS_OTEL_PASSWORD_FILE": str(f)}
-    with pytest.raises(ConfigError, match="ASUS_OTEL_PASSWORD"):
+    with pytest.raises(Misconfigured, match="ASUS_OTEL_PASSWORD"):
         load_settings(both)
     neither = {k: v for k, v in BASE.items() if k != "ASUS_OTEL_PASSWORD"}
-    with pytest.raises(ConfigError, match="ASUS_OTEL_PASSWORD"):
+    with pytest.raises(Misconfigured, match="ASUS_OTEL_PASSWORD"):
         load_settings(neither)
 
 
@@ -69,7 +69,7 @@ def test_password_file_trailing_newline_is_stripped(tmp_path: Path, content, exp
 
 
 def test_errors_never_quote_values():
-    with pytest.raises(ConfigError) as err:
+    with pytest.raises(Misconfigured) as err:
         load_settings(env(INTERVAL="abc"))
     text = str(err.value)
     assert "ASUS_OTEL_INTERVAL" in text
@@ -84,15 +84,15 @@ def test_secrets_are_hidden_in_repr():
 
 
 def test_interval_floor_and_timeout_below_interval():
-    with pytest.raises(ConfigError, match="ASUS_OTEL_INTERVAL"):
+    with pytest.raises(Misconfigured, match="ASUS_OTEL_INTERVAL"):
         load_settings(env(INTERVAL="5"))
-    with pytest.raises(ConfigError, match="ASUS_OTEL_TIMEOUT"):
+    with pytest.raises(Misconfigured, match="ASUS_OTEL_TIMEOUT"):
         load_settings(env(INTERVAL="30", TIMEOUT="30"))
 
 
 def test_categories_parse_a_comma_list():
     assert load_settings(env(CATEGORIES="wan, ports")).categories == {"wan", "ports"}
-    with pytest.raises(ConfigError, match="bogus"):
+    with pytest.raises(Misconfigured, match="bogus"):
         load_settings(env(CATEGORIES="wan,bogus"))
 
 
@@ -105,12 +105,12 @@ def test_log_level_is_a_logging_level_name():
     """CFG-10: a level name in any case; anything else stops the start, unquoted."""
 
     def level(**env: str) -> str:
-        return Key("logging", Logs).read(environ=env).value.level
+        return configured(env, "logging.level")
 
     assert level() == "INFO"
     assert level(ASUS_OTEL_LOG_LEVEL="debug") == "DEBUG"
     assert level(ASUS_OTEL_LOG_LEVEL=" Warn ") == "WARNING"
-    with pytest.raises(ConfigError, match="ASUS_OTEL_LOG_LEVEL") as err:
+    with pytest.raises(Misconfigured, match="ASUS_OTEL_LOG_LEVEL") as err:
         level(ASUS_OTEL_LOG_LEVEL="chatty")
     assert "chatty" not in str(err.value)
 
@@ -118,15 +118,15 @@ def test_log_level_is_a_logging_level_name():
 def test_health_port_is_a_port():
     """CFG-10; RUN-4: every address, since the kubelet probes the pod's own."""
 
-    def server(**env: str) -> HealthServer:
-        return Key("server", HealthServer).read(environ=env).value
+    def server(**env: str) -> Any:
+        return configured(env, "server")
 
     assert (server().host, server().port) == ("0.0.0.0", 8000)
     # names that a pod can have for something else
     assert server(HOST="192.0.2.1", PORT="1").port == 8000
     assert server(HOST="192.0.2.1", PORT="1").host == "0.0.0.0"
     assert server(ASUS_OTEL_HEALTH_PORT="9000").port == 9000
-    with pytest.raises(ConfigError, match="ASUS_OTEL_HEALTH_PORT"):
+    with pytest.raises(Misconfigured, match="ASUS_OTEL_HEALTH_PORT"):
         server(ASUS_OTEL_HEALTH_PORT="0")
 
 
@@ -134,12 +134,12 @@ def test_client_hold_defaults_to_two_minutes_and_zero_turns_it_off():
     """CFG-13."""
     assert load_settings(BASE).client_hold == 120
     assert load_settings(env(CLIENT_HOLD="0")).client_hold == 0
-    with pytest.raises(ConfigError, match="ASUS_OTEL_CLIENT_HOLD"):
+    with pytest.raises(Misconfigured, match="ASUS_OTEL_CLIENT_HOLD"):
         load_settings(env(CLIENT_HOLD="-1"))
 
 
 def test_missing_required_names_the_variable():
-    with pytest.raises(ConfigError, match="ASUS_OTEL_HOST"):
+    with pytest.raises(Misconfigured, match="ASUS_OTEL_HOST"):
         load_settings({k: v for k, v in BASE.items() if k != "ASUS_OTEL_HOST"})
 
 

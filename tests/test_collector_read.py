@@ -6,6 +6,7 @@ import asyncio
 import ssl
 import time
 from collections.abc import AsyncIterator, Callable, Iterable
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -208,7 +209,7 @@ async def test_snapshot_up_needs_a_login_and_one_category(build: Build):
     ]
 
 
-QUICK = SETTINGS.model_copy(update={"timeout": 0.05})
+QUICK = replace(SETTINGS, timeout=0.05)
 # TIMEOUT plus room for a slow runner; a hang the bound misses lasts the step's delay, 5 s
 BOUND = QUICK.timeout + 0.5
 

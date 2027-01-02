@@ -145,6 +145,10 @@ select = [
   "BLE",      # blind except: each one must carry a noqa saying why
 ]
 
+[tool.ruff.lint.flake8-bugbear]
+# What it gives is the setting, and no default that instances would share.
+extend-immutable-calls = ["kubed.core.setting"]
+
 [tool.ruff.lint.per-file-ignores]
 # A long, specific assertion message is the point of a test.
 "tests/*" = ["E501"]

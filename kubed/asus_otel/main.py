@@ -26,7 +26,7 @@ from kubed.core import (
 
 from kubed.asus_otel import __version__, check, health, logs  # noqa: F401 - they register
 from kubed.asus_otel.collector import Collector, error_type
-from kubed.asus_otel.config import SETTINGS
+from kubed.asus_otel.config import Settings
 from kubed.asus_otel.events import EventDetector, emit
 from kubed.asus_otel.metrics import PollInstruments, register_observables
 from kubed.asus_otel.shutdown import Deadline
@@ -53,13 +53,13 @@ def router() -> type[AsusRouter]:
 
 
 @provide
-def telemetry(settings: SETTINGS) -> Telemetry:
+def telemetry(settings: Settings) -> Telemetry:
     return start_telemetry(settings)
 
 
 @provide
 def collector(
-    settings: SETTINGS, router: type[AsusRouter], telemetry: Telemetry
+    settings: Settings, router: type[AsusRouter], telemetry: Telemetry
 ) -> Collector:
     """The collector, and what reports each poll: the meters and the events."""
     if settings.client_events and not {"clients", "client"} & settings.categories:

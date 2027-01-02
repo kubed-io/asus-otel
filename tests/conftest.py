@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import (
     AsyncIterator,
     Awaitable,
@@ -11,10 +12,11 @@ from collections.abc import (
     Mapping,
 )
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from asusrouter import AsusData
-from kubed.config import Key
+from kubed.core import App
 from opentelemetry.sdk.logs.export import (
     InMemoryLogRecordExporter,
     SimpleLogRecordProcessor,
@@ -35,7 +37,13 @@ ROUTER_ENV = {
 
 def load_settings(environ: Mapping[str, str]) -> Settings:
     """The settings as the app reads them, from `environ` in place of its own."""
-    return Key("asus_otel", Settings).read(environ=environ).value
+    return configured(environ, Settings)
+
+
+def configured(environ: Mapping[str, str], what: Any) -> Any:
+    """`app.config[what]` of the app when it is started with `environ`."""
+    with patch.dict(os.environ, environ, clear=True):
+        return App("asus-otel", file="kubed.asus_otel.main", args=[]).config[what]
 
 
 Harness = tuple[MeterProvider, InMemoryMetricReader]

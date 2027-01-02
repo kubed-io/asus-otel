@@ -22,7 +22,7 @@ import pytest
 from asusrouter import AsusData, AsusRouter
 from asusrouter.error import AsusRouterAccessError, AsusRouterConnectionError
 from asusrouter.modules.endpoint.error import AccessError
-from kubed.core import App, Label, Property
+from kubed.core import App, Label, Setting
 from kubed.core.serving.left import LeftRunning
 from opentelemetry.sdk.logs.export import InMemoryLogRecordExporter
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
@@ -147,10 +147,9 @@ class Process:
 
     def poll_every(self, seconds: float) -> None:
         """A shorter interval than the settings allow."""
-        quick = load_settings(
-            {**ROUTER_ENV, "ASUS_OTEL_HEALTH_PORT": str(self.port)}
-        ).model_copy(update={"interval": seconds})
-        self.app.container.provide(Annotated[Property, Label("asus_otel")], quick)
+        quick = load_settings(ROUTER_ENV)
+        quick.interval = seconds
+        self.app.container.provide(Annotated[Setting, Label("asus_otel")], quick)
 
     def up(self) -> list[Any]:
         return points(self.reader, "asus.router.up")
