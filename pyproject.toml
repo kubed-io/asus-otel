@@ -44,9 +44,10 @@ dependencies = [
   # OTLP/JSON over HTTP: no protobuf, and urllib3 is already in the tree. It pins
   # the SDK to its own release, so renovate.json moves every opentelemetry-* together.
   "opentelemetry-exporter-otlp-json-http>=0.67b1,<1",
-  # The app, its commands, settings and logging. From git for now: see
-  # [tool.uv.sources].
+  # The app, its commands and logging, and what reads its settings. From git for now:
+  # see [tool.uv.sources].
   "kubed-core",
+  "kubed-config",
 ]
 
 [project.optional-dependencies]
@@ -72,6 +73,7 @@ test = [
 # It is not on PyPI yet, and what it needs comes along. Only uv reads this.
 [tool.uv.sources]
 kubed-core = { git = "https://github.com/kubed-io/kumiki", branch = "alpha", subdirectory = "modules/core" }
+kubed-config = { git = "https://github.com/kubed-io/kumiki", branch = "alpha", subdirectory = "modules/config" }
 
 [build-system]
 requires = ["setuptools>=77.0.3", "setuptools_scm[toml]>=6.2"]

@@ -42,10 +42,11 @@ description names the dependency and the condition for lifting the hold.
 | `opentelemetry-api` | `>=1.46.1,<2` | The meter and logger interfaces the code uses |
 | `opentelemetry-sdk` | `>=1.46.1,<2` | Meters, the logger provider, resources |
 | `opentelemetry-exporter-otlp-json-http` | `>=0.67b1,<1` | OTLP/JSON over HTTP (CFG-9) |
-| `kubed-core` | the branch `alpha` | The app, its commands, settings (CFG-1) and logging |
+| `kubed-core` | the branch `alpha` | The app, its commands and logging |
+| `kubed-config` | the branch `alpha` | Reads the settings (CFG-1), as a module that the app loads by itself |
 
 Each floor is the version the code is written and tested against, and each ceiling is the next
-major. `kubed-core` comes from git until it is published, by `[tool.uv.sources]`, which only uv
+major. Both come from git until they are published, by `[tool.uv.sources]`, which only uv
 reads. `aiohttp` and `opentelemetry-api` arrive with another row too; each is named because the
 code imports it. No other runtime dependency is added without a row here, and none is
 imported that arrives only transitively.

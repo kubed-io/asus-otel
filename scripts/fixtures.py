@@ -542,6 +542,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     recorder.add_argument("directory", type=Path)
     args = parser.parse_args(argv)
     app = App("fixtures.py", file="kubed.asus_otel.config", autoload=False)
+    app.load("config")
     try:
         settings = app.config.asus_otel
     except KubedError as error:
