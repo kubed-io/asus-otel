@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import sys
 from collections.abc import Sequence
@@ -10,13 +9,17 @@ from collections.abc import Sequence
 from asusrouter import AsusRouter
 from kubed.core import App, KubedError, Run, command, provide
 
-from kubed.asus_otel import __version__, check, logs  # noqa: F401 - they register
+from kubed.asus_otel import (  # noqa: F401 - they register
+    __version__,
+    check,
+    logs,
+    shutdown,
+)
 from kubed.asus_otel.collector import Collector, error_type
 from kubed.asus_otel.config import Settings
 from kubed.asus_otel.events import EventDetector, emit
 from kubed.asus_otel.health import Probes
 from kubed.asus_otel.metrics import PollInstruments, register_observables
-from kubed.asus_otel.shutdown import shut_down
 from kubed.asus_otel.telemetry import Telemetry, start_telemetry
 
 log = logging.getLogger(__name__)
@@ -59,38 +62,23 @@ def collector(
 
 @command
 async def run(
-    settings: Settings,
-    collector: Collector,
-    probes: Probes,
-    telemetry: Telemetry,
-    this: Run,
+    settings: Settings, probes: Probes, collector: Collector, this: Run
 ) -> None:
     """Polls the router and exports what it reads. It is what runs without a command."""
-    try:
-        await probes.start()
-        log.info(
-            "asus-otel %s: polling every %d s, health on port %d",
-            __version__,
-            settings.interval,
-            settings.health_port,
-        )
-        await collector.run()
-    except asyncio.CancelledError:
-        if not this.heard():
-            raise
-        log.info("stopping %s", this.reason)
-    finally:
-        # after an error the first signal is still to come, and would cut this off
-        this.stop()
-        await this.over()
-        await shut_down(probes, collector, telemetry)
+    await probes.start()
+    log.info(
+        "asus-otel %s: polling every %d s, health on port %d",
+        __version__,
+        settings.interval,
+        settings.health_port,
+    )
+    await this.hold(collector.run)
+    log.info("stopping %s", this.reason)
 
 
 def cli(argv: Sequence[str] | None = None) -> int:
     """Run ``argv`` (the process's own when None), and give the exit code."""
     words = list(sys.argv[1:] if argv is None else argv)
-    if words == ["-h"]:  # which kubed-core doesn't know
-        words = ["--help"]
     app = App("asus-otel")
     try:
         return app.run(*words or ["run"])

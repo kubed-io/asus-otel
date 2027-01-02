@@ -8,6 +8,8 @@ import os
 import threading
 import time
 
+from kubed.core import after
+
 from kubed.asus_otel.collector import Collector
 from kubed.asus_otel.health import Probes
 from kubed.asus_otel.telemetry import Telemetry
@@ -20,8 +22,9 @@ DISCONNECT_SECONDS = 2.0
 EXIT_SECONDS = 0.5
 
 
+@after("run")
 async def shut_down(probes: Probes, collector: Collector, telemetry: Telemetry) -> None:
-    """Stops answering, logs out, then flushes."""
+    """Stops answering, logs out, then flushes, whatever `run` ended by."""
     began = time.monotonic()
     _exit_at_the_deadline()
     await probes.stop()
